@@ -1,0 +1,8 @@
+{
+  "name": "Remix CINESTHETIC - Cinema \u0026 Event Platform",
+  "description": "A high-end, editorial movie and live event ticket booking platform with cinematic visuals and interactive seat booking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
