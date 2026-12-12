@@ -9,12 +9,22 @@ build/
 
 # Environment & secrets
 .env
+.env.*
 .env.local
+.env.production
 .env.*.local
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
-# OS & Editor
+# OS, logs & temporary files
 .DS_Store
 Thumbs.db
 *.log
+logs/
+tmp/
+*.tmp
+.aistudio/
 coverage/

@@ -1,0 +1,721 @@
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { MOCK_FOOD_ADDONS } from '../data/mockData.js';
+import { catalogService, adaptEventToMovie } from '../services/catalogService.js';
+import { bookingService } from '../services/bookingService.js';
+import { reviewService } from '../services/reviewService.js';
+import { authService } from '../services/authService.js';
+import { useAuth } from './AuthContext.jsx';
+import { validateRatingSubmission } from '../utils/ratings.js';
+import {
+  mergeMovieMetadata,
+  findDuplicateCatalogMovie,
+  detectMissingMetadata,
+  extractReleaseYear,
+  formatRuntimeMinutes,
+  deduplicateCast,
+  deduplicateCrew,
+} from '../utils/metadata.js';
+
+const BookingContext = createContext(undefined);
+
+function adaptBookingToTicket(b, userEmail) {
+  return {
+    ticketId: String(b._id),
+    bookingId: String(b._id),
+    bookingRef: b.bookingRef,
+    type: b.itemType || 'movie',
+    title: b.eventTitle,
+    poster: b.eventPoster || '',
+    backdrop: b.eventPoster || '',
+    venue: b.venueName || 'CINESTHETIC Venue',
+    city: '',
+    auditoriumOrHall: b.format || 'Main Hall',
+    date: b.showDateLabel || (b.bookedAt ? new Date(b.bookedAt).toDateString() : 'Upcoming'),
+    time: b.showTimeLabel || '07:30 PM',
+    format: b.format || '2D',
+    seats: Array.isArray(b.seatLabels) && b.seatLabels.length > 0 ? b.seatLabels : ['PASS-1'],
+    totalPrice: Number(b.totalAmount || 0),
+    status: b.status || 'confirmed',
+    qrCodeData: `${b.bookingRef}-${(b.seatLabels || []).join('-')}`,
+    bookedAt: b.bookedAt ? new Date(b.bookedAt).toISOString().split('T')[0] : '',
+    userEmail: userEmail || '',
+  };
+}
+
+export const BookingProvider = ({ children }) => {
+  const { currentUser, isAuthenticated, setCurrentUser } = useAuth();
+
+  const [viewState, setViewState] = useState({ type: 'home' });
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCity, setSelectedCity] = useState('Maharashtra');
+
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isLocationOpen, setIsLocationOpen] = useState(false);
+  const [trailerModalUrl, setTrailerModalUrl] = useState(null);
+
+  const [movies, setMovies] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [venues, setVenues] = useState([]);
+  const [halls, setHalls] = useState([]);
+  const [shows, setShows] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(null);
+
+  const [bookingItem, setBookingItem] = useState(null);
+  const [selectedDate, setSelectedDate] = useState('TODAY');
+  const [selectedVenue, setSelectedVenue] = useState(null);
+  const [selectedShowtime, setSelectedShowtime] = useState(null);
+  const [selectedSeats, setSelectedSeats] = useState([]);
+  const [foodAddons, setFoodAddons] = useState(MOCK_FOOD_ADDONS);
+  const [promoCode, setPromoCode] = useState('');
+  const [discountPercentage, setDiscountPercentage] = useState(0);
+
+  const [savedItemIds, setSavedItemIds] = useState([]);
+  const [reviewsByItem, setReviewsByItem] = useState({});
+  const [myTickets, setMyTickets] = useState([]);
+
+  const refreshCatalog = useCallback(async () => {
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const data = await catalogService.fetchCatalog();
+      setMovies(data.movies);
+      setEvents(data.events);
+      setVenues(data.venues);
+      setHalls(data.halls);
+      setShows(data.shows);
+    } catch (err) {
+      setCatalogError(err?.message || 'Unable to load catalog from backend.');
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, []);
+
+  const refreshReviews = useCallback(async () => {
+    try {
+      const list = await reviewService.getAllReviews();
+      const grouped = {};
+      for (const r of list) {
+        if (!grouped[r.itemId]) grouped[r.itemId] = [];
+        grouped[r.itemId].push(r);
+      }
+      setReviewsByItem(grouped);
+    } catch {
+      // Keep existing reviews on transient errors
+    }
+  }, []);
+
+  const refreshMyBookings = useCallback(async () => {
+    if (!isAuthenticated) {
+      setMyTickets([]);
+      return;
+    }
+    try {
+      const bookings = await bookingService.getMyBookings();
+      setMyTickets(bookings.map((b) => adaptBookingToTicket(b, currentUser?.email)));
+    } catch {
+      setMyTickets([]);
+    }
+  }, [isAuthenticated, currentUser?.email]);
+
+  useEffect(() => {
+    void refreshCatalog();
+    void refreshReviews();
+  }, [refreshCatalog, refreshReviews]);
+
+  useEffect(() => {
+    if (isAuthenticated && currentUser) {
+      setSavedItemIds(Array.isArray(currentUser.savedItemIds) ? currentUser.savedItemIds : []);
+      void refreshMyBookings();
+    } else {
+      setSavedItemIds([]);
+      setMyTickets([]);
+    }
+  }, [isAuthenticated, currentUser, refreshMyBookings]);
+
+  const applyTmdbEnrichment = async (movieId, payload, matchConfidence) => {
+    const existing = movies.find((m) => m.id === movieId);
+    if (!existing) return;
+    const merged = mergeMovieMetadata(existing, payload, { matchConfidence });
+
+    setMovies((prev) => prev.map((m) => (m.id === movieId ? merged : m)));
+
+    try {
+      await catalogService.updateEvent(movieId, {
+        title: merged.title,
+        originalTitle: merged.originalTitle,
+        tagline: merged.tagline,
+        description: merged.synopsis,
+        releaseDate: merged.releaseDate,
+        releaseYear: merged.releaseYear,
+        duration: merged.runtimeMinutes || existing.runtimeMinutes || 120,
+        runtimeMinutes: merged.runtimeMinutes,
+        originalLanguage: merged.originalLanguage,
+        languages: merged.language,
+        genres: merged.genre,
+        productionCountries: merged.productionCountries,
+        productionCompanies: merged.productionCompanies,
+        keywords: merged.keywords,
+        certification: merged.certification,
+        posterUrl: merged.poster,
+        backdropUrl: merged.backdrop,
+        image: merged.poster ? [merged.poster] : undefined,
+        galleryImages: merged.galleryImages,
+        cast: merged.cast,
+        crew: merged.crew,
+        director: merged.director,
+        videos: merged.videos,
+        trailerUrl: merged.trailerUrl,
+        tmdbId: merged.tmdbId,
+        imdbId: merged.imdbId,
+        imdbUrl: merged.imdbUrl,
+        tmdbRating: merged.tmdbRating,
+        imdbRating: merged.imdbRating,
+        relatedTmdbIds: merged.relatedTmdbIds,
+        metadataSync: merged.metadataSync,
+      });
+    } catch {
+      // Surface sync state even if backend call fails
+    }
+  };
+
+  const importNewTmdbMovie = async (payload) => {
+    const duplicate = findDuplicateCatalogMovie(movies, {
+      tmdbId: payload.tmdbId,
+      imdbId: payload.imdbId,
+      title: payload.title || '',
+      releaseDate: payload.releaseDate,
+      releaseYear: payload.releaseYear,
+    });
+    if (duplicate) {
+      return {
+        created: false,
+        movie: duplicate,
+        reason: `Movie "${duplicate.title}" already exists in the catalog (ID: ${duplicate.id}).`,
+      };
+    }
+
+    const releaseYear = payload.releaseYear || extractReleaseYear(payload.releaseDate);
+    const runtime = payload.runtimeMinutes || 120;
+    const languages =
+      payload.languages && payload.languages.length > 0 ? payload.languages : ['English'];
+
+    const eventPayload = {
+      title: (payload.title || 'Untitled Movie').toUpperCase(),
+      category: 'movies',
+      dateLocation: payload.releaseDate || new Date().toISOString().split('T')[0],
+      city: selectedCity || 'Maharashtra',
+      duration: runtime,
+      runtimeMinutes: runtime,
+      language: languages[0],
+      languages,
+      originalLanguage: payload.originalLanguage,
+      originalTitle: payload.originalTitle,
+      organizer: payload.productionCompanies?.[0] || 'CINESTHETIC Pictures',
+      hostname: venues[0]?.name || 'INOX Luxe & Laser IMAX',
+      description: payload.overview || 'Curated cinema release.',
+      tagline: payload.tagline,
+      posterUrl:
+        payload.poster ||
+        'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
+      backdropUrl: payload.backdrop || payload.poster || '',
+      image: [
+        payload.poster ||
+          'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
+      ],
+      status: 'active',
+      ageRestriction: 'All ages',
+      certification: payload.certification || 'UA 16+',
+      releaseDate: payload.releaseDate || '',
+      releaseYear,
+      genres: payload.genres && payload.genres.length > 0 ? payload.genres : ['Drama'],
+      formats: ['2D', 'Dolby Atmos'],
+      director: payload.director || 'Unknown Director',
+      cast: payload.cast ? deduplicateCast(payload.cast) : [],
+      crew: payload.crew ? deduplicateCrew(payload.crew) : [],
+      videos: payload.videos,
+      galleryImages: payload.galleryImages,
+      trailerUrl: payload.trailerUrl,
+      tmdbId: payload.tmdbId,
+      imdbId: payload.imdbId,
+      imdbUrl: payload.imdbUrl,
+      tmdbRating: payload.tmdbRating || null,
+      relatedTmdbIds: payload.relatedTmdbIds,
+      productionCountries: payload.productionCountries,
+      productionCompanies: payload.productionCompanies,
+      keywords: payload.keywords,
+      comingSoon: payload.status ? payload.status !== 'Released' : false,
+      basePrice: 320,
+      metadataSync: {
+        provider: payload.provider,
+        providerName: payload.providerName,
+        externalId: String(payload.tmdbId),
+        imdbId: payload.imdbId,
+        status: 'synced',
+        lastSyncedAt: payload.retrievedAt,
+        lastAttemptAt: payload.retrievedAt,
+        imageSource: payload.imageSource,
+        attributionText: payload.attributionText,
+        manualOverrides: [],
+        matchConfidence: 100,
+      },
+    };
+
+    const created = await catalogService.createMovieEvent(eventPayload);
+    const adapted = adaptEventToMovie(created);
+    adapted.metadataSync = {
+      ...adapted.metadataSync,
+      missingFields: detectMissingMetadata(adapted),
+    };
+    setMovies((prev) => [adapted, ...prev]);
+    return { created: true, movie: adapted };
+  };
+
+  const addCatalogMovie = async (draft) => {
+    const cleanTitle = draft.title.trim();
+    const releaseDate = draft.releaseDate || new Date().toISOString().split('T')[0];
+    const releaseYear = extractReleaseYear(releaseDate);
+    const duplicate = findDuplicateCatalogMovie(movies, {
+      title: cleanTitle,
+      releaseDate,
+      releaseYear,
+    });
+    if (duplicate) {
+      return { created: false, movie: duplicate };
+    }
+
+    const langs = draft.languages && draft.languages.length > 0 ? draft.languages : ['English'];
+    const runtime = draft.durationMinutes || 120;
+    const posterUrl =
+      draft.poster ||
+      'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop';
+
+    const created = await catalogService.createMovieEvent({
+      title: cleanTitle.toUpperCase(),
+      category: 'movies',
+      dateLocation: releaseDate,
+      city: selectedCity || 'Maharashtra',
+      duration: runtime,
+      runtimeMinutes: runtime,
+      language: langs[0],
+      languages: langs,
+      organizer: 'CINESTHETIC Studio',
+      hostname: venues[0]?.name || 'INOX Luxe & Laser IMAX',
+      description: draft.synopsis?.trim() || 'Synopsis will be enriched automatically from TMDB.',
+      posterUrl,
+      backdropUrl:
+        draft.backdrop ||
+        'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=1920&auto=format&fit=crop',
+      image: [posterUrl],
+      status: 'active',
+      ageRestriction: 'All ages',
+      certification: draft.certification || 'UA 16+',
+      releaseDate,
+      releaseYear,
+      genres: ['Drama'],
+      formats: ['2D', 'Dolby Atmos'],
+      director: 'TBA',
+      basePrice: 320,
+      metadataSync: {
+        provider: 'tmdb',
+        providerName: 'TMDB (The Movie Database)',
+        status: 'pending',
+        manualOverrides: [],
+      },
+    });
+
+    const adapted = adaptEventToMovie(created);
+    setMovies((prev) => [...prev, adapted]);
+    return { created: true, movie: adapted };
+  };
+
+  const updateMovieMetadata = async (movieId, patch, options) => {
+    const existing = movies.find((m) => m.id === movieId);
+    if (!existing) return;
+
+    const existingOverrides = new Set(existing.metadataSync?.manualOverrides || []);
+    for (const f of options?.markManualOverrideFields || []) {
+      existingOverrides.add(f);
+    }
+
+    const updated = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+    };
+    updated.metadataSync = {
+      provider: existing.metadataSync?.provider || 'manual',
+      providerName: existing.metadataSync?.providerName || 'Manual Edit',
+      ...existing.metadataSync,
+      status: existing.metadataSync?.status || 'manual_only',
+      manualOverrides: Array.from(existingOverrides),
+      missingFields: detectMissingMetadata(updated),
+    };
+
+    setMovies((prev) => prev.map((m) => (m.id === movieId ? updated : m)));
+
+    try {
+      await catalogService.updateEvent(movieId, {
+        title: updated.title,
+        tagline: updated.tagline,
+        description: updated.synopsis,
+        director: updated.director,
+        certification: updated.certification,
+        releaseDate: updated.releaseDate,
+        posterUrl: updated.poster,
+        backdropUrl: updated.backdrop,
+        trailerUrl: updated.trailerUrl,
+        imdbUrl: updated.imdbUrl,
+        imdbId: updated.imdbId,
+        metadataSync: updated.metadataSync,
+      });
+    } catch {
+      // Ignore if offline
+    }
+  };
+
+  const recordSyncFailure = (movieId, errorMessage) => {
+    const now = new Date().toISOString();
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== movieId) return m;
+        return {
+          ...m,
+          metadataSync: {
+            provider: m.metadataSync?.provider || 'tmdb',
+            providerName: m.metadataSync?.providerName || 'TMDB (The Movie Database)',
+            ...m.metadataSync,
+            status: 'failed',
+            lastAttemptAt: now,
+            error: errorMessage,
+            missingFields: detectMissingMetadata(m),
+          },
+        };
+      })
+    );
+  };
+
+  const markMovieNeedsReview = (movieId, note) => {
+    const now = new Date().toISOString();
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== movieId) return m;
+        return {
+          ...m,
+          metadataSync: {
+            provider: m.metadataSync?.provider || 'tmdb',
+            providerName: m.metadataSync?.providerName || 'TMDB (The Movie Database)',
+            ...m.metadataSync,
+            status: 'needs_review',
+            lastAttemptAt: now,
+            error: note,
+            missingFields: detectMissingMetadata(m),
+          },
+        };
+      })
+    );
+  };
+
+  const resetMovieManualOverride = async (movieId, field) => {
+    const target = movies.find((m) => m.id === movieId);
+    if (!target || !target.metadataSync?.manualOverrides) return;
+    const nextSync = {
+      ...target.metadataSync,
+      manualOverrides: target.metadataSync.manualOverrides.filter((f) => f !== field),
+    };
+    setMovies((prev) =>
+      prev.map((m) => (m.id === movieId ? { ...m, metadataSync: nextSync } : m))
+    );
+    try {
+      await catalogService.updateEvent(movieId, { metadataSync: nextSync });
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const getItemReviews = (itemId) => reviewsByItem[itemId] || [];
+
+  const submitReview = async (payload) => {
+    const validation = validateRatingSubmission(payload.rating, payload.comment);
+    if (!validation.valid) {
+      return { success: false, error: validation.error };
+    }
+
+    try {
+      const saved = await reviewService.submitReview({
+        itemId: payload.itemId,
+        itemType: payload.itemType,
+        rating: payload.rating,
+        comment: validation.cleanedComment,
+      });
+
+      setReviewsByItem((prev) => {
+        const list = prev[payload.itemId] || [];
+        const filtered = list.filter((r) => r.userId !== saved.userId && r.id !== saved.id);
+        return {
+          ...prev,
+          [payload.itemId]: [saved, ...filtered],
+        };
+      });
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        error: err?.message || 'Sign in to publish a community review.',
+      };
+    }
+  };
+
+  const toggleReviewHelpful = async (itemId, reviewId) => {
+    if (!isAuthenticated) return;
+    try {
+      const updated = await reviewService.toggleHelpful(reviewId);
+      setReviewsByItem((prev) => ({
+        ...prev,
+        [itemId]: (prev[itemId] || []).map((r) => (r.id === reviewId ? updated : r)),
+      }));
+    } catch {
+      // Ignore if unauthenticated
+    }
+  };
+
+  const handleSetViewState = (newState) => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+    setViewState(newState);
+  };
+
+  const startBooking = (item, type) => {
+    setBookingItem({ type, data: item });
+    setSelectedSeats([]);
+    setPromoCode('');
+    setDiscountPercentage(0);
+    if (type === 'movie') {
+      const matchingVenues = venues.filter((v) =>
+        v.showtimes.some((st) => String(st.eventId) === String(item.id))
+      );
+      const targetVenues = matchingVenues.length > 0 ? matchingVenues : venues;
+      const firstVenue = targetVenues[0] || null;
+      setSelectedVenue(firstVenue);
+      const matchingShow =
+        firstVenue?.showtimes.find((st) => String(st.eventId) === String(item.id)) ||
+        firstVenue?.showtimes[0] ||
+        null;
+      setSelectedShowtime(matchingShow);
+    } else {
+      const matchingShow = shows.find((s) => String(s.eventId) === String(item.id) && s.status !== 'CANCELLED');
+      setSelectedVenue(null);
+      setSelectedShowtime(
+        matchingShow
+          ? {
+              id: String(matchingShow._id),
+              _id: String(matchingShow._id),
+              eventId: String(matchingShow.eventId),
+              hallId: String(matchingShow.hallId),
+              time: item.time || '07:30 PM',
+              format: matchingShow.format || 'Live Pass',
+              language: item.language || 'English',
+              price: Number(matchingShow.price || item.startingPrice || 1499),
+              status: 'available',
+              auditorium: item.venueName,
+            }
+          : null
+      );
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+    setViewState({ type: 'booking-flow', itemId: item.id, itemType: type, step: 1 });
+  };
+
+  const toggleSeatSelection = (seat) => {
+    setSelectedSeats((prev) => {
+      const exists = prev.some((s) => s.id === seat.id);
+      if (exists) {
+        return prev.filter((s) => s.id !== seat.id);
+      }
+      return [...prev, seat];
+    });
+  };
+
+  const updateFoodQuantity = (foodId, change) => {
+    setFoodAddons((prev) =>
+      prev.map((item) => {
+        if (item.id === foodId) {
+          const newQty = Math.max(0, item.quantity + change);
+          return { ...item, quantity: newQty };
+        }
+        return item;
+      })
+    );
+  };
+
+  const applyPromoCode = (code) => {
+    const formatted = code.trim().toUpperCase();
+    if (formatted === 'CINE2026' || formatted === 'ORANGE15') {
+      setPromoCode(formatted);
+      setDiscountPercentage(15);
+      return true;
+    }
+    if (formatted === 'VIP50') {
+      setPromoCode(formatted);
+      setDiscountPercentage(25);
+      return true;
+    }
+    return false;
+  };
+
+  const clearBookingDraft = () => {
+    setBookingItem(null);
+    setSelectedSeats([]);
+    setFoodAddons(MOCK_FOOD_ADDONS.map((f) => ({ ...f, quantity: 0 })));
+    setPromoCode('');
+    setDiscountPercentage(0);
+  };
+
+  const completePayment = async (paymentMethod = 'upi') => {
+    const isMovie = bookingItem?.type === 'movie';
+    const itemId = bookingItem?.data?.id;
+    const seatIds = selectedSeats.map((s) => s.seatId).filter(Boolean);
+    const seatLabels =
+      selectedSeats.length > 0 ? selectedSeats.map((s) => s.id) : ['PASS-1', 'PASS-2'];
+
+    const activeAddons = foodAddons.filter((f) => f.quantity > 0);
+    const venueName = isMovie
+      ? selectedVenue?.name || 'CINESTHETIC Cinema'
+      : bookingItem?.data?.venueName || 'Live Venue';
+    const dateLabel = isMovie
+      ? selectedDate
+      : bookingItem?.data?.fullDate || selectedDate;
+    const timeLabel = isMovie
+      ? selectedShowtime?.time || '07:30 PM'
+      : bookingItem?.data?.time || '07:30 PM';
+
+    const createdBooking = await bookingService.createBooking({
+      eventId: itemId,
+      showId: selectedShowtime?._id || selectedShowtime?.id || null,
+      seatIds,
+      seatLabels,
+      foodAddons: activeAddons,
+      promoCode,
+      venueName,
+      showDateLabel: dateLabel,
+      showTimeLabel: timeLabel,
+      format: isMovie ? selectedShowtime?.format || 'IMAX 3D' : 'Live VIP',
+      itemType: bookingItem?.type || 'movie',
+    });
+
+    const { booking: confirmedBooking } = await bookingService.processPayment(
+      createdBooking._id,
+      paymentMethod
+    );
+
+    const newTicket = adaptBookingToTicket(confirmedBooking, currentUser?.email);
+    setMyTickets((prev) => [newTicket, ...prev]);
+    clearBookingDraft();
+    setViewState({ type: 'ticket-success', ticket: newTicket });
+    return newTicket;
+  };
+
+  const cancelUserBooking = async (bookingId) => {
+    const updated = await bookingService.cancelBooking(bookingId);
+    setMyTickets((prev) =>
+      prev.map((t) =>
+        t.bookingId === bookingId || t.ticketId === bookingId
+          ? { ...t, status: updated.status }
+          : t
+      )
+    );
+    return updated;
+  };
+
+  const toggleFavorite = async (id) => {
+    setSavedItemIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+    if (isAuthenticated) {
+      try {
+        const updatedIds = await authService.toggleSavedItem(id);
+        setSavedItemIds(updatedIds);
+        setCurrentUser((prev) => (prev ? { ...prev, savedItemIds: updatedIds } : prev));
+      } catch {
+        // Keep optimistic state if transient error
+      }
+    }
+  };
+
+  return (
+    <BookingContext.Provider
+      value={{
+        viewState,
+        setViewState: handleSetViewState,
+        selectedCategory,
+        setSelectedCategory,
+        selectedCity,
+        setSelectedCity,
+        isSearchOpen,
+        setIsSearchOpen,
+        isLocationOpen,
+        setIsLocationOpen,
+        trailerModalUrl,
+        setTrailerModalUrl,
+        movies,
+        events,
+        venues,
+        halls,
+        shows,
+        catalogLoading,
+        catalogError,
+        refreshCatalog,
+        bookingItem,
+        selectedDate,
+        setSelectedDate,
+        selectedVenue,
+        setSelectedVenue,
+        selectedShowtime,
+        setSelectedShowtime,
+        selectedSeats,
+        toggleSeatSelection,
+        foodAddons,
+        updateFoodQuantity,
+        promoCode,
+        discountPercentage,
+        applyPromoCode,
+        clearBookingDraft,
+        completePayment,
+        cancelUserBooking,
+        startBooking,
+        savedItemIds,
+        toggleFavorite,
+        myTickets,
+        refreshMyBookings,
+        reviewsByItem,
+        getItemReviews,
+        submitReview,
+        toggleReviewHelpful,
+        applyTmdbEnrichment,
+        importNewTmdbMovie,
+        addCatalogMovie,
+        updateMovieMetadata,
+        recordSyncFailure,
+        markMovieNeedsReview,
+        resetMovieManualOverride,
+      }}
+    >
+      {children}
+    </BookingContext.Provider>
+  );
+};
+
+export const useBooking = () => {
+  const context = useContext(BookingContext);
+  if (!context) {
+    throw new Error('useBooking must be used within a BookingProvider');
+  }
+  return context;
+};
