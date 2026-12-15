@@ -78,7 +78,11 @@ export const AuthModal = () => {
         setViewState({ type: 'admin', initialTab: 'venues' });
       }
     } catch (err) {
-      setError(err.message || 'Sign-in failed. Please try again.');
+      if (action === 'login' && activeTab === 'user' && err.status === 401) {
+        setError("Email or password didn't match. If you joined with Google, use Continue with Google. New here? Choose Sign Up first.");
+      } else {
+        setError(err.message || 'Sign-in failed. Please try again.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -129,7 +133,7 @@ export const AuthModal = () => {
               : 'Sign in to CINESTHETIC'}
           </h2>
           <p className="font-serif-editorial" style={{ fontSize: '13px', lineHeight: 1.5, color: 'var(--text-muted)' }}>
-            {challenge ? 'Enter the six-digit code sent to ' + challenge.email + '. It expires in five minutes.' : activeTab === 'admin'
+            {challenge ? 'Enter the newest six-digit code for ' + challenge.email + '. It expires in five minutes.' : activeTab === 'admin'
               ? 'Authorized portal for venue management, seat mapping, hall configuration, and event scheduling.'
               : activeTab === 'register'
               ? 'Join to book cinema seats, unlock concert passes, and save personalized wishlists.'
@@ -190,16 +194,26 @@ export const AuthModal = () => {
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {challenge ? <>
-            <input aria-label="Email verification code" className="cine-input" inputMode="numeric"
+            <div style={{ background: 'var(--surface-elevated)', borderRadius: 12, padding: '12px 14px', fontSize: 13, lineHeight: 1.55 }}>
+              <strong>Can't find the email?</strong> Check Spam or Junk for “Your CINESTHETIC verification code”.
+              {' '}Mark it as not spam. Requesting another code replaces the previous one.
+              {/@(gmail|googlemail)\.com$/i.test(challenge.email) && (
+                <a href={'https://mail.google.com/mail/#search/' + encodeURIComponent('in:anywhere subject:"Your CINESTHETIC verification code"')}
+                  target="_blank" rel="noopener noreferrer" style={{ display: 'block', color: 'var(--text-primary)', textDecoration: 'underline', marginTop: 6 }}>
+                  Search Gmail including Spam
+                </a>
+              )}
+            </div>
+            <input key={challenge.challengeId} aria-label="Email verification code" className="cine-input" inputMode="numeric"
               autoComplete="one-time-code" placeholder="Six-digit code" maxLength={6}
               autoFocus required pattern="[0-9]{6}" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
-            <button className="cine-btn cine-btn-primary" disabled={isLoading}>Verify and sign in</button>
+            <button className="cine-btn cine-btn-primary" disabled={isLoading || code.length !== 6}>Verify and sign in</button>
             <button type="button" className="cine-btn cine-btn-secondary" disabled={isLoading || retryIn > 0}
               onClick={() => submit('resend-otp', { challengeId: challenge.challengeId })}>
               {retryIn ? 'Resend in ' + retryIn + 's' : 'Resend code'}
             </button>
             <button type="button" disabled={isLoading} style={{ color: 'var(--text-secondary)' }}
-              onClick={() => { setChallenge(null); setError(null); }}>Start again</button>
+              onClick={() => { setChallenge(null); setError(null); setCode(''); }}>Start again</button>
           </> : <>
           {activeTab === 'register' && (
             <>
