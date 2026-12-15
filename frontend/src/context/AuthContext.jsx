@@ -24,6 +24,7 @@ export const AuthProvider = ({ children }) => {
     let mounted = true;
     (async () => {
       try {
+        if (import.meta.env.CATALOG_PREVIEW) return;
         const user = await authService.getCurrentUser();
         if (mounted && user) {
           setCurrentUser(user);

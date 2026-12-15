@@ -128,7 +128,7 @@ export const BookingProvider = ({ children }) => {
 
   useEffect(() => {
     void refreshCatalog();
-    void refreshReviews();
+    if (!import.meta.env.CATALOG_PREVIEW) void refreshReviews();
   }, [refreshCatalog, refreshReviews]);
 
   useEffect(() => {

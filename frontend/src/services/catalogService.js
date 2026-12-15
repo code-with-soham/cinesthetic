@@ -180,9 +180,29 @@ export function adaptVenuesAndShows(backendVenues, backendHalls, backendShows) {
   });
 }
 
+async function previewCatalog() {
+  const response = await fetch('/catalog/preview.json');
+  if (!response.ok) throw new Error('Could not load the preview catalogue.');
+  const items = await response.json();
+  const events = items.map(item => ({
+    category: 'movies',
+    city: 'India',
+    hostname: 'Venue to be announced',
+    dateLocation: item.releaseDate || 'Dates to be announced',
+    ...item,
+    _id: item.posterUrl.split('/').pop().split('.')[0],
+    status: 'active',
+    featured: Boolean(item.featureOrder || item.featured),
+    releaseYear: item.releaseDate ? Number(item.releaseDate.slice(0, 4)) : undefined,
+  }));
+  return { data: { events } };
+}
+
 export const catalogService = {
   async fetchCatalog() {
-    const [eventsRes, venuesRes, hallsRes, showsRes] = await Promise.all([
+    const [eventsRes, venuesRes, hallsRes, showsRes] = import.meta.env.CATALOG_PREVIEW
+      ? [await previewCatalog()]
+      : await Promise.all([
       apiRequest('/api/getEvents?limit=150'),
       apiRequest('/api/getVenues'),
       apiRequest('/api/halls'),

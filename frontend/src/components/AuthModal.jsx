@@ -52,6 +52,16 @@ export const AuthModal = () => {
   }, [isAuthModalOpen, closeAuthModal]);
 
   if (!isAuthModalOpen) return null;
+  if (import.meta.env.CATALOG_PREVIEW) {
+    return <div className="cine-modal-backdrop" onClick={closeAuthModal}>
+      <div className="cine-modal-panel" role="dialog" aria-modal="true" aria-label="Catalogue preview"
+        onClick={e => e.stopPropagation()} style={{ display: 'grid', gap: '1rem' }}>
+        <h2>Catalogue preview</h2>
+        <p>Explore films, trailers and events. Sign-in, saved lists and bookings are unavailable in this preview.</p>
+        <button type="button" className="cine-btn cine-btn-primary" onClick={closeAuthModal}>Continue browsing</button>
+      </div>
+    </div>;
+  }
 
   const submit = async (action, payload) => {
     if (isLoading) return;

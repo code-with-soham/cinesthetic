@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'url';
 import { defineConfig, loadEnv } from 'vite';
 
@@ -10,8 +11,19 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
   const apiTarget = env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://localhost:5000';
 
+  // Before a Render API is connected, publish only the public catalogue on Vercel.
+  // Local development and the same-origin nginx deployment keep using /api.
+  const preview = process.env.VERCEL === '1' && !env.VITE_API_BASE_URL?.trim();
   return {
-    plugins: [react()],
+    define: { 'import.meta.env.CATALOG_PREVIEW': JSON.stringify(preview) },
+    plugins: [react(), preview && {
+      name: 'public-catalogue',
+      apply: 'build',
+      generateBundle() {
+        const source = readFileSync(path.resolve(__dirname, '../backend/src/seed/india.json'), 'utf8');
+        this.emitFile({ type: 'asset', fileName: 'catalog/preview.json', source });
+      },
+    }],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),

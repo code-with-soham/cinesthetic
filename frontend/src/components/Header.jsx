@@ -160,7 +160,7 @@ export const Header = () => {
               aria-label="Sign in to account"
             >
               <User size={16} style={{ color: 'var(--brand-orange)', flexShrink: 0 }} />
-              <span className="cine-header-label-md">Sign In</span>
+              <span className="cine-header-label-md">{import.meta.env.CATALOG_PREVIEW ? 'Preview' : 'Sign In'}</span>
             </button>
           )}
         </div>

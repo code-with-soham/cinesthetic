@@ -18,6 +18,8 @@ import { optionalAuthenticate } from "./middleware/auth.middleware.js";
 import { isRedisConfigured, isRedisFallback } from "./config/redis.js";
 
 const app = express();
+// Render terminates TLS at its proxy. Rate-limit sign-ins by client IP.
+if (process.env.RENDER === "true") app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 function getAllowedOrigins() {

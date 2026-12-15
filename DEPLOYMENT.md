@@ -11,7 +11,21 @@ Deploy a public **preview** first. Visitors can browse films and events. A succe
 
 Allow time for the first build and database setup. Leave Razorpay keys unset throughout this guide.
 
-## 1. Push the merged project to your own GitHub repository
+## Existing GitHub setup
+
+The merged project is already connected to [code-with-soham/cinesthetic](https://github.com/code-with-soham/cinesthetic) as `soham`. The group repository is retained as `origin`. On this computer, `main` tracks `soham/main`. For updates, review the changes and push explicitly to your own remote.
+
+```powershell
+git status --short
+git add -A
+git diff --cached --stat
+git commit -m "Describe the update"
+git push soham main
+```
+
+Vercel builds without `VITE_API_BASE_URL` show a read-only preview using the public catalogue. Set the variable to the Render origin and redeploy to use the full API. Keep the repository files outside the frontend root available to the preview build. The preview has no account or payment endpoints.
+
+## 1. Optional instructions for a new GitHub repository
 
 Open [GitHub New Repository](https://github.com/new). Choose your own account, name the repository `cinesthetic` and choose **Private**. Leave README, licence and .gitignore unchecked. Confirm you have permission to copy the group code and use the catalogue artwork for your intended audience.
 

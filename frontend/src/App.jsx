@@ -167,6 +167,12 @@ const MainAppContent = () => {
           <div>
             <HeroCarousel />
 
+            {import.meta.env.CATALOG_PREVIEW && (
+              <div className="cine-container" role="status" style={{ paddingBlock: '0.65rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                <span className="cine-badge cine-badge-orange">Preview</span>{' '}
+                Browse films and events. Sign-in and ticket sales are currently unavailable.
+              </div>
+            )}
             <CategoryNav
               filtersOpen={filtersOpen}
               onToggleFilters={() => setFiltersOpen((prev) => !prev)}
