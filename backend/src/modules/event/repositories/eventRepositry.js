@@ -1,5 +1,6 @@
 import { Event } from "../models/eventModel.js";
 
+import Show from "../models/show.js";
 export class eventRepository {
   async createEvent(eventData) {
     const event = new Event(eventData);
@@ -72,11 +73,14 @@ export class eventRepository {
     return await Event.findByIdAndUpdate(
       id,
       { $set: eventData },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).lean();
   }
 
   async deleteEvent(id) {
+    if (await Show.exists({ eventId: id, status: "SCHEDULED", endTime: { $gt: new Date() } })) {
+      throw Object.assign(new Error("Cancel scheduled shows before deleting this event."), { statusCode: 409 });
+    }
     return await Event.findByIdAndDelete(id).lean();
   }
 }

@@ -64,13 +64,13 @@
 .cine-hero-scrim-bottom {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.35));
+  background: linear-gradient(to top, #000000 0%, rgba(0, 0, 0, 0.48) 32%, rgba(0, 0, 0, 0.08) 82%);
 }
 
 .cine-hero-scrim-side {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.45), transparent);
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.40) 45%, transparent 85%);
 }
 
 .cine-hero-fade-edge {

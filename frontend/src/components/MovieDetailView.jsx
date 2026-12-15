@@ -215,7 +215,7 @@ export const MovieDetailView = ({ movieId }) => {
   const nextSectionIdx = () => String(sectionIdx++).padStart(2, '0');
 
   const castSectionIdx = nextSectionIdx();
-  const crewSectionIdx = nextSectionIdx();
+  const crewSectionIdx = keyCrewHighlights.length || crewByDepartment.length ? nextSectionIdx() : '';
   const mediaSectionIdx = hasMediaSection ? nextSectionIdx() : '';
   const productionSectionIdx = nextSectionIdx();
   const relatedSectionIdx = relatedMovies.length > 0 ? nextSectionIdx() : '';
@@ -444,24 +444,26 @@ export const MovieDetailView = ({ movieId }) => {
               <div className="cine-detail-actions">
                 <button
                   type="button"
-                  onClick={() => startBooking(movie, 'movie')}
+                  disabled={!movie.scheduled} onClick={() => startBooking(movie, 'movie')}
                   className="cine-btn cine-btn-primary cine-btn-primary-glow cine-detail-desktop-only"
                   style={{ minHeight: '48px', paddingInline: '1.75rem', fontSize: '0.875rem' }}
                 >
                   <Ticket size={16} fill="currentColor" />
-                  <span>Book Showtimes &amp; Seats</span>
+                  <span>{movie.scheduled ? 'Book showtimes & seats' : 'No shows scheduled'}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setTrailerModalUrl(mediaVideos[0]?.url || movie.trailerUrl || 'demo')}
+                  disabled={!mediaVideos[0]?.url && !movie.trailerUrl}
+                  onClick={() => setTrailerModalUrl(mediaVideos[0]?.url || movie.trailerUrl)}
                   className="cine-btn cine-btn-glass"
                   style={{ minHeight: '46px', paddingInline: '1.25rem', fontSize: '0.875rem' }}
                 >
                   <Play size={16} fill="currentColor" style={{ color: 'var(--brand-orange)' }} />
-                  <span>Play Trailer</span>
+                  <span>{mediaVideos[0]?.url || movie.trailerUrl ? 'Play Trailer' : 'Trailer pending'}</span>
                 </button>
 
+                {movie.sourceUrl && <a href={movie.sourceUrl} target="_blank" rel="noopener noreferrer" className="cine-btn cine-btn-glass">India listing ↗</a>}
                 {movie.imdbUrl && (
                   <a
                     href={movie.imdbUrl}
@@ -595,7 +597,7 @@ export const MovieDetailView = ({ movieId }) => {
         </section>
 
         {/* SECTION 02: DIRECTOR & KEY CREW */}
-        <section aria-labelledby="crew-section-heading" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        {crewSectionIdx && <section aria-labelledby="crew-section-heading" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
             <div className="cine-section-eyebrow">
               <span>{crewSectionIdx}</span>
@@ -681,7 +683,7 @@ export const MovieDetailView = ({ movieId }) => {
               ))}
             </div>
           )}
-        </section>
+        </section>}
 
         {/* SECTION 03: TRAILERS & MEDIA */}
         {hasMediaSection && (
@@ -986,12 +988,12 @@ export const MovieDetailView = ({ movieId }) => {
 
           <button
             type="button"
-            onClick={() => startBooking(movie, 'movie')}
+            disabled={!movie.scheduled} onClick={() => startBooking(movie, 'movie')}
             className="cine-btn cine-btn-primary cine-btn-primary-glow"
             style={{ flex: 1, minHeight: '46px', fontSize: '0.875rem' }}
           >
             <Ticket size={16} fill="currentColor" />
-            <span>Book Showtimes &amp; Seats</span>
+            <span>{movie.scheduled ? 'Book showtimes & seats' : 'No shows scheduled'}</span>
           </button>
         </div>
       </div>

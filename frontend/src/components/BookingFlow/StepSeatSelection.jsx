@@ -7,18 +7,6 @@ import { computeSeatMapScale } from '../../utils/responsive.js';
 
 const NATURAL_ROW_WIDTH = 620;
 
-const FALLBACK_ROWS = [
-  { row: 'A', tier: 'VIP Recliner', price: 550, count: 8 },
-  { row: 'B', tier: 'VIP Recliner', price: 550, count: 8 },
-  { row: 'C', tier: 'Premium', price: 380, count: 12 },
-  { row: 'D', tier: 'Premium', price: 380, count: 12 },
-  { row: 'E', tier: 'Premium', price: 380, count: 12 },
-  { row: 'F', tier: 'Executive', price: 280, count: 14 },
-  { row: 'G', tier: 'Executive', price: 280, count: 14 },
-  { row: 'H', tier: 'Executive', price: 280, count: 14 },
-  { row: 'J', tier: 'Economy', price: 180, count: 14 },
-  { row: 'K', tier: 'Economy', price: 180, count: 14 },
-];
 
 export const StepSeatSelection = ({ onProceedToCheckout }) => {
   useEffect(() => {
@@ -33,10 +21,13 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     selectedShowtime,
     selectedSeats,
     toggleSeatSelection,
+    setSelectedSeats,
+    setHoldUntil,
   } = useBooking();
   const { isAuthenticated, openAuthModal } = useAuth();
 
   const mapContainerRef = useRef(null);
+  const activeRequest = useRef(null);
   const [containerWidth, setContainerWidth] = useState(NATURAL_ROW_WIDTH);
   const [viewMode, setViewMode] = useState('fit');
 
@@ -59,7 +50,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     }
     window.addEventListener('resize', updateWidth);
     return () => window.removeEventListener('resize', updateWidth);
-  }, []);
+  }, [seatsLoading]);
 
   const showId = selectedShowtime?._id || selectedShowtime?.id;
 
@@ -73,24 +64,28 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     setSeatsLoading(true);
     setSeatError(null);
 
-    bookingService
-      .getShowSeats(showId)
-      .then((records) => {
-        if (!cancelled) {
-          setInventorySeats(Array.isArray(records) && records.length > 0 ? records : null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setSeatError(err?.message || 'Unable to load live seat inventory for this showtime.');
+    const refresh = async () => {
+      try {
+        const records = await bookingService.getShowSeats(showId);
+        if (cancelled || activeRequest.current) return;
+        setInventorySeats(records);
+        setSeatError(records.length ? null : 'No seats have been published for this show.');
+        setSelectedSeats(prev => prev.filter(s => records.some(r => r.seatId._id === s._id && r.status === 'AVAILABLE')));
+      } catch (err) {
+        if (!cancelled && !activeRequest.current) {
+          setSeatError(err.message);
           setInventorySeats(null);
+          setSelectedSeats([]);
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setSeatsLoading(false);
-      });
-
+      }
+    };
+    void refresh();
+    const interval = setInterval(refresh, 8000);
     return () => {
+      activeRequest.current = null;
+      clearInterval(interval);
       cancelled = true;
     };
   }, [showId]);
@@ -99,12 +94,12 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     () => computeSeatMapScale(containerWidth, NATURAL_ROW_WIDTH, 0.5),
     [containerWidth]
   );
-  const isNarrowViewport = fitScale < 0.98;
+  const isNarrowViewport = fitScale < 0.98 && !inventorySeats?.some(r => r.seatId.seatNumber > 14);
   const activeScale = isNarrowViewport && viewMode === 'fit' ? fitScale : 1;
 
-  // Build seat matrix from live backend ShowInventory when present, else structured fallback
+  // Build seat matrix from live backend ShowInventory only
   const seatTiers = useMemo(() => {
-    const basePrice = Number(selectedShowtime?.price) || 280;
+    const basePrice = Number(selectedShowtime?.price);
 
     if (inventorySeats && inventorySeats.length > 0) {
       const grouped = new Map();
@@ -116,13 +111,13 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
         const number = Number(seatDoc.seatNumber || 1);
         const seatType = String(seatDoc.seatType || 'REGULAR').toUpperCase();
         const tierLabel = seatType === 'PREMIUM' ? 'Premium' : 'Executive';
-        const seatPrice = seatType === 'PREMIUM' ? Math.round(basePrice * 1.35) : basePrice;
+        const seatPrice = seatType === 'PREMIUM' ? Math.round(Math.round(basePrice * 100) * 1.5) / 100 : basePrice;
         const label = `${row}${number}`;
         const seatDbId = seatDoc._id || inv._id || label;
 
         const isHeldActive =
           inv.status === 'HELD' &&
-          (!inv.lockExpiresAt || new Date(inv.lockExpiresAt).getTime() > now);
+          (!inv.holdUntil || new Date(inv.holdUntil).getTime() > now);
         const isReserved = inv.status === 'BOOKED' || isHeldActive;
 
         if (!grouped.has(row)) {
@@ -148,23 +143,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
         }));
     }
 
-    const reservedSet = new Set(['B3', 'B4', 'D5', 'D6', 'E7', 'E8', 'G1', 'G2', 'H10', 'H11']);
-    return FALLBACK_ROWS.map((r) => {
-      const seatList = [];
-      const effectivePrice = selectedShowtime?.price ? Math.max(r.price, selectedShowtime.price) : r.price;
-      for (let num = 1; num <= r.count; num++) {
-        const id = `${r.row}${num}`;
-        seatList.push({
-          id,
-          row: r.row,
-          number: num,
-          tier: r.tier,
-          price: effectivePrice,
-          status: reservedSet.has(id) ? 'reserved' : 'available',
-        });
-      }
-      return { ...r, price: effectivePrice, seats: seatList };
-    });
+    return [];
   }, [inventorySeats, selectedShowtime]);
 
   const totalSeatPrice = selectedSeats.reduce((sum, s) => sum + s.price, 0);
@@ -182,17 +161,27 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
         return;
       }
 
+      if (activeRequest.current) return;
+      activeRequest.current = dbSeatIds;
       setHoldLoading(true);
       try {
-        await bookingService.holdSeats(showId, dbSeatIds);
+        const hold = await bookingService.holdSeats(showId, dbSeatIds);
+        if (activeRequest.current !== dbSeatIds) {
+          // Navigation won the race with the hold response.
+          await bookingService.releaseSeats(showId, dbSeatIds).catch(() => {});
+          return;
+        }
+        setSelectedSeats(selectedSeats);
+        setHoldUntil(hold.holdUntil);
       } catch (err) {
+        activeRequest.current = null;
         setSeatError(err?.message || 'Selected seats could not be held. Please pick another seat.');
         setHoldLoading(false);
         return;
       } finally {
         setHoldLoading(false);
       }
-    }
+    } else return;
 
     onProceedToCheckout();
   };
@@ -315,7 +304,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
                     justifyContent: 'center',
                     overflow: 'hidden',
                     width: `${Math.ceil(NATURAL_ROW_WIDTH * activeScale)}px`,
-                    height: `${Math.ceil(560 * activeScale)}px`,
+                    height: `${Math.ceil((seatTiers.length * 52 + 140) * activeScale)}px`,
                   }
                 : { width: 'max-content', marginInline: 'auto', paddingInline: '0.5rem' }
             }
@@ -364,7 +353,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
                             <Fragment key={seat.id}>
                               <button
                                 type="button"
-                                disabled={isReserved}
+                                disabled={isReserved || holdLoading}
                                 onClick={() => toggleSeatSelection(seat)}
                                 aria-pressed={isSelected}
                                 aria-label={`Seat ${seat.id}, ${seat.tier}, ₹${seat.price}${

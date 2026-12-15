@@ -21,15 +21,15 @@ const paymentSchema = new mongoose.Schema(
     },
     method: {
       type: String,
-      enum: ["upi", "card", "netbanking", "wallet"],
       required: true,
     },
     status: {
       type: String,
-      enum: ["success", "failed", "refunded"],
+      enum: ["success", "failed", "refund_pending", "refunded"],
       default: "success",
       required: true,
     },
+    refundId: String,
     transactionReference: {
       type: String,
       required: true,

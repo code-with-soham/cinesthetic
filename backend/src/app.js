@@ -1,4 +1,5 @@
 import express from "express";
+import helmet from "helmet";
 import cors from "cors";
 import mongoose from "mongoose";
 import { venueRoutes } from "./routes/venueRoutes.js";
@@ -8,6 +9,7 @@ import inventoryRoutes from "./modules/inventory/inventory.routes.js";
 import hallRoutes from "./modules/hall/hall.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import bookingRoutes from "./modules/booking/booking.routes.js";
+import { webhook } from "./modules/payment/payment.service.js";
 import paymentRoutes from "./modules/payment/payment.routes.js";
 import reviewRoutes from "./modules/review/review.routes.js";
 import metadataRoutes from "./modules/metadata/routes.js";
@@ -16,7 +18,7 @@ import { optionalAuthenticate } from "./middleware/auth.middleware.js";
 import { isRedisConfigured, isRedisFallback } from "./config/redis.js";
 
 const app = express();
-app.disable("x-powered-by");
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 function getAllowedOrigins() {
   const raw = [
@@ -66,6 +68,7 @@ app.use(
   })
 );
 
+app.post("/api/payments/webhook", express.raw({ type: "application/json" }), webhook);
 app.use(express.json({ limit: "512kb" }));
 
 // Populate req.user whenever a valid Bearer JWT is supplied
@@ -124,12 +127,12 @@ app.use((err, _req, res, _next) => {
     });
   }
   const status = err?.statusCode || (err?.name === "CastError" || err?.name === "ValidationError" ? 400 : 500);
-  if (status >= 500) {
+  if (status >= 500 && !err.expose) {
     console.error("Unhandled Express error", err);
   }
   return res.status(status).json({
     success: false,
-    message: status >= 500 ? "Internal Server Error" : (err?.message || "Request failed"),
+    message: status >= 500 && !err.expose ? "Internal Server Error" : (err?.message || "Request failed"),
   });
 });
 

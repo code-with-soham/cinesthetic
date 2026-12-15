@@ -132,11 +132,5 @@ export const adminService = {
     return res.data || [];
   },
 
-  async updateUserRole(userId, role) {
-    const res = await apiRequest(`/api/auth/users/${encodeURIComponent(userId)}/role`, {
-      method: 'PATCH',
-      body: { role },
-    });
-    return res.data;
-  },
+
 };

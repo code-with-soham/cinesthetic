@@ -2,264 +2,144 @@ import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { Booking } from "./booking.model.js";
 import { BookingSeat } from "./bookingSeat.model.js";
+import { Payment } from "../payment/payment.model.js";
+import { refundPayment } from "../payment/razorpay.js";
 import { Event } from "../event/models/eventModel.js";
+import { Venue } from "../event/models/venue.js";
+import Hall from "../hall/hall.model.js";
 import Show from "../event/models/show.js";
 import ShowInventory from "../inventory/showInventory.model.js";
-import * as showInventoryRepository from "../inventory/showInventory.repository.js";
+import { cacheInvalidationService } from "../event/cache/cacheInvalidation.service.js";
 
-const PROMO_RATES = {
-  CINE2026: 15,
-  ORANGE15: 15,
-  VIP50: 25,
-};
+const PROMO_RATES = { CINE2026: 15, ORANGE15: 15, VIP50: 25 };
 
-const CONVENIENCE_FEE = 4.5;
 
-function makeError(message, statusCode) {
-  const err = new Error(message);
-  err.statusCode = statusCode;
-  return err;
+function fail(message, statusCode = 400) {
+  throw Object.assign(new Error(message), { statusCode });
 }
 
-function generateBookingRef() {
-  return `CINE-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+function priceAddons(addons, menu = []) {
+  const prices = new Map(menu.map(({ id, name, price }) => [id, { name, price }]));
+  if (!Array.isArray(addons) || addons.length > prices.size) fail("Invalid food selection");
+  const seen = new Set();
+  return addons.map(item => {
+    const { id, quantity } = item ?? {};
+    if (!prices.has(id) || seen.has(id) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99) {
+      fail("Invalid food selection");
+    }
+    seen.add(id);
+    return { id, quantity, ...prices.get(id) };
+  });
 }
 
 export async function createBooking(userId, payload) {
-  const {
-    eventId,
-    showId,
-    seatIds = [],
-    seatLabels = [],
-    foodAddons = [],
-    promoCode = "",
-    venueName = "",
-    showDateLabel = "",
-    showTimeLabel = "",
-    format = "2D",
-    itemType = "movie",
-  } = payload;
+  const { eventId, showId, seatIds, foodAddons = [], promoCode = "" } = payload;
+  if (![eventId, showId].every(mongoose.isObjectIdOrHexString)) fail("Valid event and show IDs are required");
+  if (!Array.isArray(seatIds) || !seatIds.length || new Set(seatIds).size !== seatIds.length ||
+      !seatIds.every(mongoose.isObjectIdOrHexString)) fail("Select valid, distinct seats");
+  const promo = String(promoCode).trim().toUpperCase();
+  const rate = PROMO_RATES[promo] || 0;
+  if (promo && !rate) fail("Invalid promotional code");
 
-  if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
-    throw makeError("Valid eventId is required", 400);
-  }
+  return mongoose.connection.transaction(async (session) => {
+    const now = new Date();
+    const show = await Show.findOne({ _id: showId, eventId, status: "SCHEDULED", startTime: { $gt: now } }).session(session);
+    if (!show) fail("Select an upcoming show for this event", 409);
+    const event = await Event.findOne({ _id: eventId, status: "active" }).session(session);
+    const hall = await Hall.findById(show.hallId).session(session);
+    const venue = hall && await Venue.findOne({ _id: hall.venueId, status: "active" }).session(session);
+    if (!event || !venue) fail("Event or venue unavailable", 409);
 
-  const event = await Event.findById(eventId).lean();
-  if (!event) {
-    throw makeError("Event not found", 404);
-  }
-
-  let show = null;
-  if (showId) {
-    if (!mongoose.Types.ObjectId.isValid(showId)) {
-      throw makeError("Invalid showId", 400);
+    const addons = priceAddons(foodAddons, venue.menu);
+    const filter = {
+      showId, seatId: { $in: seatIds }, status: "HELD", heldByUserId: userId,
+      bookingId: null, holdUntil: { $gt: now },
+    };
+    const records = await ShowInventory.find(filter).session(session).populate("seatId");
+    if (records.length !== seatIds.length || records.some(r => !r.seatId)) {
+      fail("These seats are no longer held for you. Select seats again.", 409);
     }
-    show = await Show.findById(showId).lean();
-    if (!show) {
-      throw makeError("Show not found", 404);
+    const base = Math.round(show.price * 100);
+    const tickets = records.reduce((sum, r) =>
+      sum + (r.seatId.seatType === "PREMIUM" ? Math.round(base * 1.5) : base), 0);
+    const subtotal = tickets + addons.reduce((sum, a) => sum + a.quantity * a.price * 100, 0);
+    const discount = Math.round(subtotal * rate / 100);
+    const totalAmount = (subtotal - discount + 450) / 100;
+    if (payload.expectedTotal !== undefined && payload.expectedTotal !== totalAmount) {
+      fail("The price has changed. Refresh the schedule and try again.", 409);
     }
-    if (show.status === "CANCELLED") {
-      throw makeError("This show has been cancelled", 409);
-    }
-  }
-
-  const validSeatIds = Array.isArray(seatIds)
-    ? seatIds.filter((id) => mongoose.Types.ObjectId.isValid(id))
-    : [];
-
-  let resolvedSeatLabels = Array.isArray(seatLabels)
-    ? seatLabels.map((l) => String(l).trim()).filter(Boolean)
-    : [];
-  let seatTotal = 0;
-  let inventoryRecords = [];
-
-  if (show && validSeatIds.length > 0) {
-    await showInventoryRepository.releaseExpiredHolds(show._id);
-    inventoryRecords = await ShowInventory.find({
-      showId: show._id,
-      seatId: { $in: validSeatIds },
-    }).populate("seatId");
-
-    if (inventoryRecords.length !== validSeatIds.length) {
-      throw makeError("One or more selected seats do not exist for this show", 404);
-    }
-
-    const unavailable = inventoryRecords.filter((inv) => inv.status === "BOOKED");
-    if (unavailable.length > 0) {
-      throw makeError("One or more selected seats are already booked", 409);
-    }
-
-    // Hold seats if still AVAILABLE so they belong to this pending checkout
-    const availableIds = inventoryRecords
-      .filter((inv) => inv.status === "AVAILABLE")
-      .map((inv) => inv.seatId._id);
-
-    if (availableIds.length > 0) {
-      await ShowInventory.updateMany(
-        {
-          showId: show._id,
-          seatId: { $in: availableIds },
-          status: "AVAILABLE",
-        },
-        {
-          $set: {
-            status: "HELD",
-            holdUntil: new Date(Date.now() + 10 * 60 * 1000),
-            heldByUserId: userId,
-          },
-          $inc: { version: 1 },
-        }
-      );
-    }
-
-    resolvedSeatLabels = inventoryRecords.map(
-      (inv) => `${inv.seatId.rowLabel}${inv.seatId.seatNumber}`
-    );
-
-    const basePrice = Number(show.price || event.basePrice || 24);
-    seatTotal = inventoryRecords.reduce((sum, inv) => {
-      const multiplier = inv.seatId?.seatType === "PREMIUM" ? 1.5 : 1;
-      return sum + Math.round(basePrice * multiplier * 100) / 100;
-    }, 0);
-  } else {
-    const unitPrice = Number(show?.price ?? event.basePrice ?? 24);
-    const qty = Math.max(1, resolvedSeatLabels.length || 1);
-    if (resolvedSeatLabels.length === 0) {
-      resolvedSeatLabels = ["PASS-1"];
-    }
-    seatTotal = Math.round(unitPrice * qty * 100) / 100;
-  }
-
-  const sanitizedAddons = Array.isArray(foodAddons)
-    ? foodAddons
-        .filter((a) => a && Number(a.quantity) > 0 && Number(a.price) >= 0)
-        .map((a) => ({
-          id: String(a.id || ""),
-          name: String(a.name || "Snack"),
-          price: Number(a.price),
-          quantity: Number(a.quantity),
-        }))
-    : [];
-
-  const addonsTotal = sanitizedAddons.reduce(
-    (sum, a) => sum + a.price * a.quantity,
-    0
-  );
-
-  const subtotal = Math.round((seatTotal + addonsTotal) * 100) / 100;
-  const normalizedPromo = String(promoCode || "").trim().toUpperCase();
-  const discountRate = PROMO_RATES[normalizedPromo] || 0;
-  const discountAmount = Math.round(((subtotal * discountRate) / 100) * 100) / 100;
-  const totalAmount = Math.max(
-    0,
-    Math.round((subtotal - discountAmount + CONVENIENCE_FEE) * 100) / 100
-  );
-
-  const booking = await Booking.create({
-    userId,
-    showId: show?._id || null,
-    eventId: event._id,
-    bookingRef: generateBookingRef(),
-    itemType: event.category === "movies" ? "movie" : itemType,
-    eventTitle: event.title,
-    eventPoster: event.posterUrl,
-    venueName: venueName || event.hostname || "CINESTHETIC Venue",
-    showDateLabel: showDateLabel || "Upcoming",
-    showTimeLabel:
-      showTimeLabel ||
-      (show?.startTime
-        ? new Date(show.startTime).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : "Standard Entry"),
-    format: show?.format || format || "2D",
-    seatIds: validSeatIds,
-    seatLabels: resolvedSeatLabels,
-    foodAddons: sanitizedAddons,
-    promoCode: discountRate > 0 ? normalizedPromo : "",
-    discountAmount,
-    convenienceFee: CONVENIENCE_FEE,
-    subtotal,
-    totalAmount,
-    status: "pending",
-    bookedAt: new Date(),
+    const labels = records.map(({ seatId }) => seatId.rowLabel + seatId.seatNumber);
+    const timeZone = "Asia/Kolkata";
+    const booking = new Booking({
+      userId, showId, eventId, seatIds: records.map(r => r.seatId._id), seatLabels: labels,
+      holdUntil: new Date(Math.min(show.startTime, ...records.map(r => r.holdUntil))),
+      bookingRef: "CINE-" + crypto.randomBytes(8).toString("hex").toUpperCase(),
+      itemType: event.category === "movies" ? "movie" : "event",
+      eventTitle: event.title, eventPoster: event.posterUrl,
+      venueName: venue.name + ", " + venue.city, hallName: hall.name,
+      showDateLabel: show.startTime.toLocaleDateString("en-IN", { timeZone, dateStyle: "medium" }),
+      showTimeLabel: show.startTime.toLocaleTimeString("en-IN", { timeZone, timeStyle: "short" }),
+      format: show.format, foodAddons: addons, promoCode: promo,
+      discountAmount: discount / 100, convenienceFee: 4.5, subtotal: subtotal / 100, totalAmount,
+    });
+    const claimed = await ShowInventory.updateMany(filter, { $set: { bookingId: booking._id } }, { session });
+    if (claimed.modifiedCount !== seatIds.length) fail("Seats changed. Please select again.", 409);
+    await booking.save({ session });
+    await BookingSeat.insertMany(records.map((r, index) => ({
+      bookingId: booking._id, inventoryId: r._id, seatId: r.seatId._id, label: labels[index],
+    })), { session });
+    return booking.toObject();
   });
+}
 
-  if (inventoryRecords.length > 0) {
-    await BookingSeat.insertMany(
-      inventoryRecords.map((inv) => ({
-        bookingId: booking._id,
-        inventoryId: inv._id,
-        seatId: inv.seatId._id,
-        label: `${inv.seatId.rowLabel}${inv.seatId.seatNumber}`,
-      }))
-    );
-  }
-
-  return booking.toObject();
+async function expirePending(filter) {
+  await Booking.updateMany({ ...filter, status: "pending", holdUntil: { $lte: new Date() } },
+    { $set: { status: "cancelled" } });
 }
 
 export async function getUserBookings(userId) {
+  await expirePending({ userId });
   return Booking.find({ userId }).sort({ createdAt: -1 }).lean();
 }
 
 export async function getAllBookings() {
-  return Booking.find({})
-    .populate("userId", "fullName email role")
-    .sort({ createdAt: -1 })
-    .lean();
+  await expirePending({});
+  return Booking.find({}).populate("userId", "fullName email role").sort({ createdAt: -1 }).lean();
 }
 
 export async function getBookingById(bookingId, requester) {
-  if (!mongoose.Types.ObjectId.isValid(bookingId)) {
-    throw makeError("Invalid booking ID", 400);
-  }
+  if (!mongoose.isObjectIdOrHexString(bookingId)) fail("Invalid booking ID");
   const booking = await Booking.findById(bookingId).lean();
-  if (!booking) {
-    throw makeError("Booking not found", 404);
-  }
-  if (
-    requester.role !== "admin" &&
-    String(booking.userId) !== String(requester.id)
-  ) {
-    throw makeError("Access denied for this booking", 403);
-  }
+  if (!booking) fail("Booking not found", 404);
+  if (requester.role !== "admin" && String(booking.userId) !== requester.id) fail("Access denied", 403);
   return booking;
 }
 
 export async function cancelBooking(bookingId, requester) {
-  if (!mongoose.Types.ObjectId.isValid(bookingId)) {
-    throw makeError("Invalid booking ID", 400);
-  }
-  const booking = await Booking.findById(bookingId);
-  if (!booking) {
-    throw makeError("Booking not found", 404);
-  }
-  if (
-    requester.role !== "admin" &&
-    String(booking.userId) !== String(requester.id)
-  ) {
-    throw makeError("Access denied for this booking", 403);
-  }
-  if (booking.status === "cancelled") {
+  const original = await getBookingById(bookingId, requester);
+  if (original.status === "cancelled") return original;
+  const paid = original.status === "confirmed";
+  // Keep external requests outside the retriable transaction. Retries use the same refund key.
+  const payment = paid && await Payment.findOne({ bookingId });
+  if (paid && !payment) fail("Payment record missing. Contact support.", 409);
+  const refund = paid && await refundPayment(payment);
+  const result = await mongoose.connection.transaction(async (session) => {
+    const booking = await Booking.findById(bookingId).session(session);
+    if (booking.status === "cancelled") return booking.toObject();
+    if (booking.status !== original.status) fail("Booking changed. Refresh before cancelling.", 409);
+    await ShowInventory.updateMany({ bookingId, showId: booking.showId }, {
+      $set: { status: "AVAILABLE", holdUntil: null, heldByUserId: null, bookingId: null },
+      $inc: { version: 1 },
+    }, { session });
+    if (paid) {
+      await Payment.updateOne({ _id: payment._id }, { $set: refund }, { session });
+      await Event.updateOne({ _id: booking.eventId, ticketCountBooked: { $gte: booking.seatIds.length } },
+        { $inc: { ticketCountBooked: -booking.seatIds.length } }, { session });
+    }
+    booking.status = "cancelled";
+    await booking.save({ session });
     return booking.toObject();
-  }
-
-  if (booking.showId && booking.seatIds?.length > 0) {
-    await ShowInventory.updateMany(
-      {
-        showId: booking.showId,
-        seatId: { $in: booking.seatIds },
-      },
-      {
-        $set: { status: "AVAILABLE", holdUntil: null, heldByUserId: null },
-        $inc: { version: 1 },
-      }
-    );
-  }
-
-  booking.status = "cancelled";
-  await booking.save();
-  return booking.toObject();
+  });
+  if (paid) await cacheInvalidationService.invalidateEventCache(original.eventId);
+  return result;
 }

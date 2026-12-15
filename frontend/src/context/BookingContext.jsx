@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { MOCK_FOOD_ADDONS } from '../data/mockData.js';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { catalogService, adaptEventToMovie } from '../services/catalogService.js';
+import { loadCheckout, openCheckout } from '../services/razorpay.js';
 import { bookingService } from '../services/bookingService.js';
 import { reviewService } from '../services/reviewService.js';
 import { authService } from '../services/authService.js';
@@ -23,13 +23,14 @@ function adaptBookingToTicket(b, userEmail) {
     ticketId: String(b._id),
     bookingId: String(b._id),
     bookingRef: b.bookingRef,
+    hasOrder: Boolean(b.razorpayOrderId),
     type: b.itemType || 'movie',
     title: b.eventTitle,
     poster: b.eventPoster || '',
     backdrop: b.eventPoster || '',
     venue: b.venueName || 'CINESTHETIC Venue',
     city: '',
-    auditoriumOrHall: b.format || 'Main Hall',
+    auditoriumOrHall: b.hallName || 'Main Hall',
     date: b.showDateLabel || (b.bookedAt ? new Date(b.bookedAt).toDateString() : 'Upcoming'),
     time: b.showTimeLabel || '07:30 PM',
     format: b.format || '2D',
@@ -65,8 +66,15 @@ export const BookingProvider = ({ children }) => {
   const [selectedDate, setSelectedDate] = useState('TODAY');
   const [selectedVenue, setSelectedVenue] = useState(null);
   const [selectedShowtime, setSelectedShowtime] = useState(null);
+  const [holdUntil, setHoldUntil] = useState(null);
+  const pending = useRef(null);
+  const paymentInProgress = useRef(false);
+  const [checkoutLocked, setCheckoutLocked] = useState(false);
   const [selectedSeats, setSelectedSeats] = useState([]);
-  const [foodAddons, setFoodAddons] = useState(MOCK_FOOD_ADDONS);
+  const [foodAddons, setFoodAddons] = useState([]);
+  useEffect(() => {
+    setFoodAddons((selectedVenue?.menu || []).map(item => ({ ...item, quantity: 0 })));
+  }, [selectedVenue?.id, bookingItem?.data.id]);
   const [promoCode, setPromoCode] = useState('');
   const [discountPercentage, setDiscountPercentage] = useState(0);
 
@@ -212,16 +220,14 @@ export const BookingProvider = ({ children }) => {
       originalLanguage: payload.originalLanguage,
       originalTitle: payload.originalTitle,
       organizer: payload.productionCompanies?.[0] || 'CINESTHETIC Pictures',
-      hostname: venues[0]?.name || 'INOX Luxe & Laser IMAX',
+      hostname: venues[0]?.name || 'Venue to be announced',
       description: payload.overview || 'Curated cinema release.',
       tagline: payload.tagline,
       posterUrl:
-        payload.poster ||
-        'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
+        payload.poster,
       backdropUrl: payload.backdrop || payload.poster || '',
       image: [
-        payload.poster ||
-          'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
+        payload.poster,
       ],
       status: 'active',
       ageRestriction: 'All ages',
@@ -287,8 +293,8 @@ export const BookingProvider = ({ children }) => {
     const langs = draft.languages && draft.languages.length > 0 ? draft.languages : ['English'];
     const runtime = draft.durationMinutes || 120;
     const posterUrl =
-      draft.poster ||
-      'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop';
+      draft.poster;
+    if (!posterUrl) throw new Error('Please add a poster before publishing.');
 
     const created = await catalogService.createMovieEvent({
       title: cleanTitle.toUpperCase(),
@@ -300,12 +306,11 @@ export const BookingProvider = ({ children }) => {
       language: langs[0],
       languages: langs,
       organizer: 'CINESTHETIC Studio',
-      hostname: venues[0]?.name || 'INOX Luxe & Laser IMAX',
+      hostname: venues[0]?.name || 'Venue to be announced',
       description: draft.synopsis?.trim() || 'Synopsis will be enriched automatically from TMDB.',
       posterUrl,
       backdropUrl:
-        draft.backdrop ||
-        'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=1920&auto=format&fit=crop',
+        draft.backdrop || posterUrl,
       image: [posterUrl],
       status: 'active',
       ageRestriction: 'All ages',
@@ -479,7 +484,23 @@ export const BookingProvider = ({ children }) => {
     }
   };
 
-  const handleSetViewState = (newState) => {
+  const handleSetViewState = async (newState) => {
+    if (paymentInProgress.current) return;
+    if (viewState.type === 'booking-flow' && viewState.step === 3 && newState.step !== 3) {
+      if (pending.current) {
+        if (!pending.current.proof) {
+          await bookingService.cancelBooking(pending.current._id).catch(() => {});
+        }
+        pending.current = null;
+        setCheckoutLocked(false);
+        void refreshMyBookings();
+      } else if (holdUntil) {
+        await bookingService.releaseSeats(selectedShowtime.id, selectedSeats.map(s => s._id)).catch(() => {});
+      }
+      setHoldUntil(null);
+      setSelectedSeats([]);
+    }
+    if (newState.step === 1) setSelectedSeats([]);
     if (typeof window !== 'undefined') {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
@@ -488,43 +509,28 @@ export const BookingProvider = ({ children }) => {
     setViewState(newState);
   };
 
-  const startBooking = (item, type) => {
+  const startBooking = async (item, type) => {
+    if (!item.scheduled) {
+      return handleSetViewState(type === 'movie'
+        ? { type: 'movie-detail', movieId: item.id }
+        : { type: 'event-detail', eventId: item.id });
+    }
+    if (paymentInProgress.current) return;
+    if (viewState.type === 'booking-flow' && viewState.step === 3) {
+      await handleSetViewState({ type: 'home' });
+    }
     setBookingItem({ type, data: item });
     setSelectedSeats([]);
     setPromoCode('');
     setDiscountPercentage(0);
-    if (type === 'movie') {
-      const matchingVenues = venues.filter((v) =>
-        v.showtimes.some((st) => String(st.eventId) === String(item.id))
-      );
-      const targetVenues = matchingVenues.length > 0 ? matchingVenues : venues;
-      const firstVenue = targetVenues[0] || null;
-      setSelectedVenue(firstVenue);
-      const matchingShow =
-        firstVenue?.showtimes.find((st) => String(st.eventId) === String(item.id)) ||
-        firstVenue?.showtimes[0] ||
-        null;
-      setSelectedShowtime(matchingShow);
-    } else {
-      const matchingShow = shows.find((s) => String(s.eventId) === String(item.id) && s.status !== 'CANCELLED');
-      setSelectedVenue(null);
-      setSelectedShowtime(
-        matchingShow
-          ? {
-              id: String(matchingShow._id),
-              _id: String(matchingShow._id),
-              eventId: String(matchingShow.eventId),
-              hallId: String(matchingShow.hallId),
-              time: item.time || '07:30 PM',
-              format: matchingShow.format || 'Live Pass',
-              language: item.language || 'English',
-              price: Number(matchingShow.price || item.startingPrice || 1499),
-              status: 'available',
-              auditorium: item.venueName,
-            }
-          : null
-      );
-    }
+    const slots = venues.flatMap(venue => venue.showtimes
+      .filter(show => show.eventId === item.id && new Date(show.startTime) > new Date())
+      .map(show => ({ venue, show })))
+      .sort((a, b) => Number(b.venue.city === selectedCity) - Number(a.venue.city === selectedCity)
+        || new Date(a.show.startTime) - new Date(b.show.startTime));
+    setSelectedVenue(slots[0]?.venue || null);
+    setSelectedShowtime(slots[0]?.show || null);
+    setSelectedDate(slots[0]?.show.date || '');
     if (typeof window !== 'undefined') {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
@@ -547,7 +553,7 @@ export const BookingProvider = ({ children }) => {
     setFoodAddons((prev) =>
       prev.map((item) => {
         if (item.id === foodId) {
-          const newQty = Math.max(0, item.quantity + change);
+          const newQty = Math.min(99, Math.max(0, item.quantity + change));
           return { ...item, quantity: newQty };
         }
         return item;
@@ -567,56 +573,53 @@ export const BookingProvider = ({ children }) => {
       setDiscountPercentage(25);
       return true;
     }
+    setPromoCode('');
+    setDiscountPercentage(0);
     return false;
   };
 
   const clearBookingDraft = () => {
     setBookingItem(null);
     setSelectedSeats([]);
-    setFoodAddons(MOCK_FOOD_ADDONS.map((f) => ({ ...f, quantity: 0 })));
     setPromoCode('');
     setDiscountPercentage(0);
   };
 
-  const completePayment = async (paymentMethod = 'upi') => {
-    const isMovie = bookingItem?.type === 'movie';
-    const itemId = bookingItem?.data?.id;
-    const seatIds = selectedSeats.map((s) => s.seatId).filter(Boolean);
-    const seatLabels =
-      selectedSeats.length > 0 ? selectedSeats.map((s) => s.id) : ['PASS-1', 'PASS-2'];
+  const completePayment = async (expectedTotal) => {
+    if (paymentInProgress.current) return;
+    paymentInProgress.current = true;
+    try {
+      return await payForSelection(expectedTotal);
+    } finally {
+      paymentInProgress.current = false;
+    }
+  };
 
-    const activeAddons = foodAddons.filter((f) => f.quantity > 0);
-    const venueName = isMovie
-      ? selectedVenue?.name || 'CINESTHETIC Cinema'
-      : bookingItem?.data?.venueName || 'Live Venue';
-    const dateLabel = isMovie
-      ? selectedDate
-      : bookingItem?.data?.fullDate || selectedDate;
-    const timeLabel = isMovie
-      ? selectedShowtime?.time || '07:30 PM'
-      : bookingItem?.data?.time || '07:30 PM';
-
-    const createdBooking = await bookingService.createBooking({
-      eventId: itemId,
-      showId: selectedShowtime?._id || selectedShowtime?.id || null,
-      seatIds,
-      seatLabels,
-      foodAddons: activeAddons,
-      promoCode,
-      venueName,
-      showDateLabel: dateLabel,
-      showTimeLabel: timeLabel,
-      format: isMovie ? selectedShowtime?.format || 'IMAX 3D' : 'Live VIP',
-      itemType: bookingItem?.type || 'movie',
-    });
-
-    const { booking: confirmedBooking } = await bookingService.processPayment(
-      createdBooking._id,
-      paymentMethod
-    );
-
+  const payForSelection = async (expectedTotal) => {
+    if (!pending.current) {
+      await bookingService.checkGateway();
+      await loadCheckout();
+      pending.current = await bookingService.createBooking({
+        eventId: bookingItem.data.id,
+        showId: selectedShowtime.id,
+        seatIds: selectedSeats.map(s => s._id),
+        foodAddons: foodAddons.filter(f => f.quantity > 0).map(({ id, quantity }) => ({ id, quantity })),
+        promoCode,
+        expectedTotal,
+      });
+      setCheckoutLocked(true);
+    }
+    const draft = pending.current;
+    if (!draft.proof) {
+      const order = await bookingService.createOrder(draft._id);
+      draft.proof = await openCheckout(order, currentUser, draft);
+    }
+    const { booking: confirmedBooking } = await bookingService.processPayment(draft._id, draft.proof);
+    pending.current = null;
+    setHoldUntil(null);
+    setCheckoutLocked(false);
     const newTicket = adaptBookingToTicket(confirmedBooking, currentUser?.email);
-    setMyTickets((prev) => [newTicket, ...prev]);
+    setMyTickets((prev) => [newTicket, ...prev.filter(t => t.ticketId !== newTicket.ticketId)]);
     clearBookingDraft();
     setViewState({ type: 'ticket-success', ticket: newTicket });
     return newTicket;
@@ -681,6 +684,10 @@ export const BookingProvider = ({ children }) => {
         setSelectedShowtime,
         selectedSeats,
         toggleSeatSelection,
+        setSelectedSeats,
+        holdUntil,
+        setHoldUntil,
+        checkoutLocked,
         foodAddons,
         updateFoodQuantity,
         promoCode,

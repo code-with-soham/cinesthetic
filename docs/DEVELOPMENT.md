@@ -1,36 +1,19 @@
 # Development Guide
 
-## Backend Structure
+## Merged API
 
-The backend follows a modular architecture.
+See the [setup and checkout guide](../README.md). Express routes live under `backend/src`. The React service clients live under `frontend/src/services`. Paths below are relative to `/api`.
 
-### `server/src`
+| Area | Requests |
+| --- | --- |
+| Accounts | POST /auth/register, /auth/login, /auth/refresh, /auth/logout, /auth/password/change. GET /auth/me. GET or PUT /auth/profile |
+| Admin | GET /auth/users. PATCH /auth/users/:id/role. GET /bookings and /payments |
+| Catalogue | GET /getEvents, /getVenues, /halls, /shows. Admin POST /createEvents, /createVenues, /venues/:venueId/halls, /shows |
+| Inventory | Admin POST /halls/:hallId/seats/generate and /shows/:showId/inventory/generate. GET /shows/:showId/seats |
+| Reservations | Authenticated POST /inventory/hold, /inventory/release and /bookings. GET /bookings/my. PATCH /bookings/:id/cancel |
+| Payments | POST /payments/order, /payments/process and /payments/sync. GET /payments/my. Signed POST /payments/webhook |
 
-| Directory | Purpose |
-|---|---|
-| `config/` | Database, Redis and environment configuration |
-| `middleware/` | Authentication, validation, error handling, and other request middleware |
-| `modules/` | Domain-specific business logic organized by feature |
-| `shared/` | Reusable code shared across multiple modules |
-| `socket/` | Socket.IO configuration and real-time event handling |
-| `jobs/` | Background and scheduled tasks |
-| `routes/` | Central API route registration |
-
-## Backend Modules
-
-| Module | Responsibility |
-|---|---|
-| `auth/` | Authentication and authorization |
-| `event/` | Events, venues, halls and shows |
-| `inventory/` | Seats and show inventory |
-| `booking/` | Booking lifecycle |
-| `payment/` | Mock payment processing |
-
-### Module Implementation
-
-The module structure and implementation should follow the finalized domain/ER design and assigned team ownership.
-
-Actual module implementation will be added when development of each module begins.
+Public reads support browsing before sign-in. The frontend polls seat availability every eight seconds. Hold and release operations use the authenticated user and a MongoDB transaction. Booking binds held seat IDs to the booking ID. Confirmation writes the payment, seat states, event count and booking status in one transaction. External payment and refund requests stay outside retriable MongoDB transactions.
 
 ## Git Workflow
 

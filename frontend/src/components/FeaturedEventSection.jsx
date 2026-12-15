@@ -43,7 +43,7 @@ export const FeaturedEventSection = ({ id, event }) => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
               <p style={{ fontSize: '12px', fontWeight: 500, color: 'var(--brand-orange)' }}>
-                Featured Live
+                {event.scheduled ? 'Featured Live' : 'In the spotlight'}
               </p>
               <button
                 type="button"
@@ -64,7 +64,7 @@ export const FeaturedEventSection = ({ id, event }) => {
             </p>
 
             <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              {event.venueName}, {event.city} · {event.time}
+              {event.venueName}, {event.city}{event.time && ' · ' + event.time}
             </p>
 
             <div
@@ -79,10 +79,10 @@ export const FeaturedEventSection = ({ id, event }) => {
             >
               <div style={{ fontVariantNumeric: 'tabular-nums' }}>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block' }}>
-                  From
+                  {event.scheduled ? 'From' : 'Explore'}
                 </span>
                 <span style={{ fontWeight: 600, fontSize: '1.25rem', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-                  ₹{event.startingPrice}
+                  {event.scheduled ? '₹' + event.startingPrice : event.category === 'experiences' ? 'Curated' : event.category === 'comedy' ? 'Comedy' : 'Concerts'}
                 </span>
               </div>
 
@@ -93,7 +93,7 @@ export const FeaturedEventSection = ({ id, event }) => {
                 style={{ minHeight: '42px', fontSize: '0.875rem', paddingInline: '1.25rem' }}
               >
                 <Ticket size={16} fill="currentColor" />
-                <span>Get Tickets</span>
+                <span>{event.scheduled ? 'Get tickets' : 'View details'}</span>
               </button>
             </div>
           </div>

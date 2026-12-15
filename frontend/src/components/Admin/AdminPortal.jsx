@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useBooking } from '../../context/BookingContext.jsx';
+import { bookingService } from '../../services/bookingService.js';
 import { adminService } from '../../services/adminService.js';
 import { CITIES } from '../../data/mockData.js';
 import {
@@ -78,10 +79,10 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
     duration: 150,
     language: 'Hindi, English',
     city: 'Maharashtra',
-    organizer: 'CINESTHETIC Studios',
-    hostname: 'PVR IMAX Complex',
-    posterUrl: 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
-    bannerUrl: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=1920&auto=format&fit=crop',
+    organizer: '',
+    hostname: 'Venue to be announced',
+    posterUrl: '',
+    bannerUrl: '',
     ageRestriction: 'All ages',
     status: 'active',
   });
@@ -89,9 +90,9 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
   const [newShow, setNewShow] = useState({
     eventId: '',
     hallId: '',
-    startTime: '2026-10-25T18:30',
+    startTime: '',
     price: 450,
-    format: 'IMAX 3D',
+    format: 'Standard 2D',
   });
 
   const showNotify = (type, message) => {
@@ -103,13 +104,13 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
     setLoadingData(true);
     try {
       const [v, h, e, s, b, p, u] = await Promise.all([
-        adminService.getVenues().catch(() => []),
-        adminService.getHalls().catch(() => []),
-        adminService.getEvents().catch(() => []),
-        adminService.getShows().catch(() => []),
-        adminService.getAllBookings().catch(() => []),
-        adminService.getAllPayments().catch(() => []),
-        adminService.getAllUsers().catch(() => []),
+        adminService.getVenues(),
+        adminService.getHalls(),
+        adminService.getEvents(),
+        adminService.getShows(),
+        adminService.getAllBookings(),
+        adminService.getAllPayments(),
+        adminService.getAllUsers(),
       ]);
       setVenues(v);
       setHalls(h);
@@ -122,15 +123,17 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       if (!selectedHallId && h.length > 0) {
         setSelectedHallId(h[0]._id);
       }
-      if (!newHall.venueId && v.length > 0) {
+      if (!v.some(item => item._id === newHall.venueId) && v.length > 0) {
         setNewHall((prev) => ({ ...prev, venueId: v[0]._id }));
       }
-      if (!newShow.eventId && e.length > 0) {
+      if (!e.some(item => item._id === newShow.eventId) && e.length > 0) {
         setNewShow((prev) => ({ ...prev, eventId: e[0]._id }));
       }
       if (!newShow.hallId && h.length > 0) {
         setNewShow((prev) => ({ ...prev, hallId: h[0]._id }));
       }
+    } catch (err) {
+      showNotify('error', err.message || 'Could not load admin data.');
     } finally {
       setLoadingData(false);
     }
@@ -179,13 +182,22 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       return;
     }
     try {
+      const menu = (newVenue.menuText || '').split(/\r?\n/).filter(line => line.trim()).map((line, index) => {
+        const match = line.trim().match(/^(.+?)\s*\|\s*(\d+)$/);
+        if (!match || !match[1].trim() || Number(match[2]) < 1 || Number(match[2]) > 10000) {
+          throw new Error('Enter one item per line with a name, a | separator and a whole rupee price.');
+        }
+        return { id: 'item-' + index, name: match[1].trim(), price: Number(match[2]) };
+      });
       const created = await adminService.createVenue({
+        menu,
         name: newVenue.name.trim(),
         city: newVenue.city,
         address: newVenue.address.trim(),
-        description: newVenue.description.trim() || 'Modern premier exhibition venue.',
+        description: newVenue.description.trim() || newVenue.address.trim(),
       });
       await Promise.all([refreshData(), refreshCatalog()]);
+      setNewHall(prev => ({ ...prev, venueId: created._id }));
       setShowAddVenueModal(false);
       setNewVenue({ name: '', city: 'Maharashtra', address: '', description: '' });
       showNotify('success', `Venue "${created?.name || newVenue.name}" created in MongoDB!`);
@@ -197,7 +209,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
   const handleDeleteVenue = (id, name) => {
     setConfirmDialog({
       title: 'Delete Venue',
-      message: `Are you sure you want to delete "${name}"? Associated auditoriums may become unlinked.`,
+      message: `Are you sure you want to delete "${name}"? Venues with halls cannot be deleted.`,
       confirmLabel: 'Delete Venue',
       onConfirm: async () => {
         try {
@@ -226,6 +238,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       if (created?._id) {
         await adminService.generateHallSeats(created._id, ['A', 'B']);
         setSelectedHallId(created._id);
+        setNewShow(prev => ({ ...prev, hallId: created._id }));
       }
       await Promise.all([refreshData(), refreshCatalog()]);
       setShowAddHallModal(false);
@@ -257,7 +270,9 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       const created = await adminService.createEvent({
         title: newEvent.title.trim(),
         category: newEvent.category,
-        dateLocation: newEvent.city,
+        dateLocation: 'Schedule pending',
+        languages: newEvent.language.split(',').map(s => s.trim()).filter(Boolean),
+        backdropUrl: newEvent.bannerUrl || newEvent.posterUrl,
         city: newEvent.city,
         duration: Number(newEvent.duration) || 120,
         language: newEvent.language.trim() || 'English',
@@ -273,6 +288,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       await Promise.all([refreshData(), refreshCatalog()]);
       setShowAddEventModal(false);
 
+      setNewShow(prev => ({ ...prev, eventId: created._id, format: newEvent.category === 'movies' ? 'Standard 2D' : 'Live Stadium Tour' }));
       if (created && newEvent.category === 'movies') {
         void (async () => {
           try {
@@ -301,10 +317,10 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
         duration: 150,
         language: 'Hindi, English',
         city: 'Maharashtra',
-        organizer: 'CINESTHETIC Studios',
-        hostname: 'PVR IMAX Complex',
-        posterUrl: 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=800&auto=format&fit=crop',
-        bannerUrl: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=1920&auto=format&fit=crop',
+        organizer: '',
+        hostname: 'Venue to be announced',
+        posterUrl: '',
+        bannerUrl: '',
         ageRestriction: 'All ages',
         status: 'active',
       });
@@ -339,8 +355,9 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
     }
     try {
       const selectedEv = events.find((ev) => String(ev._id) === String(newShow.eventId));
-      const durationMinutes = Number(selectedEv?.duration) || 150;
+      const durationMinutes = Number(selectedEv?.duration || newShow.duration);
       const startDt = new Date(newShow.startTime);
+      if (!(startDt > new Date())) throw new Error('Select a future showtime.');
       const endDt = new Date(startDt.getTime() + durationMinutes * 60 * 1000);
 
       const created = await adminService.createShow({
@@ -353,7 +370,13 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       });
 
       if (created?._id) {
-        await adminService.generateShowInventory(created._id).catch(() => {});
+        try {
+          await adminService.generateShowInventory(created._id);
+        } catch (error) {
+          await adminService.cancelShow(created._id);
+          await Promise.all([refreshData(), refreshCatalog()]);
+          throw new Error('Show cancelled because inventory generation failed. ' + error.message);
+        }
       }
 
       await Promise.all([refreshData(), refreshCatalog()]);
@@ -382,7 +405,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
   };
 
   const currentHall = halls.find((h) => String(h._id) === String(selectedHallId));
-  const totalRevenue = bookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+  const totalRevenue = bookings.filter(b => b.status === 'confirmed').reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
   const normalizedQuery = searchTerm.trim().toLowerCase();
 
   const filteredVenues = useMemo(() => {
@@ -423,6 +446,8 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
     return bookings.filter((booking) => {
       const userObj = typeof booking.userId === 'object' ? booking.userId : allUsers.find((u) => u._id === booking.userId);
       return (
+        (booking.bookingRef || '').toLowerCase().includes(normalizedQuery) ||
+        (booking.eventTitle || '').toLowerCase().includes(normalizedQuery) ||
         String(booking._id || '').toLowerCase().includes(normalizedQuery) ||
         (userObj?.fullName || '').toLowerCase().includes(normalizedQuery) ||
         (userObj?.email || '').toLowerCase().includes(normalizedQuery) ||
@@ -604,6 +629,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
             { id: 'shows', label: '4. Shows', icon: <Calendar size={16} />, count: shows.length },
             { id: 'bookings', label: '5. Bookings', icon: <DollarSign size={16} />, count: bookings.length },
             { id: 'metadata', label: '6. TMDB Metadata', icon: <Sparkles size={16} />, count: movies.length },
+            { id: 'users', label: 'Users', icon: <Shield size={16} />, count: allUsers.length },
             { id: 'schema', label: 'Schema', icon: <Database size={16} /> },
           ].map((t) => (
             <button
@@ -938,7 +964,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
 
                     <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                       <span className="type-meta cine-truncate" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                        {event.duration} mins • {event.language}
+                        {event.duration ? event.duration + ' mins' : 'Runtime pending'} • {event.language}
                       </span>
                       <button
                         type="button"
@@ -1000,7 +1026,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                         </h4>
                         <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{h?.name || 'Hall'}</p>
                       </div>
-                      <button type="button" onClick={() => handleCancelShow(show._id)} aria-label="Cancel show" className="cine-btn cine-btn-ghost" style={{ minHeight: '32px', padding: '0.375rem' }}>
+                      <button type="button" disabled={show.status === 'CANCELLED'} onClick={() => handleCancelShow(show._id)} aria-label="Cancel show" className="cine-btn cine-btn-ghost" style={{ minHeight: '32px', padding: '0.375rem' }}>
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -1048,12 +1074,12 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                           </td>
                           <td className="type-meta" style={{ color: 'var(--color-emerald-light)', fontWeight: 500 }}>₹{show.price}</td>
                           <td>
-                            <span className="cine-badge cine-badge-emerald">{show.status}</span>
+                            <span className={show.status === 'CANCELLED' ? 'cine-badge cine-badge-red' : 'cine-badge cine-badge-emerald'}>{show.status}</span>
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <button
                               type="button"
-                              onClick={() => handleCancelShow(show._id)}
+                              disabled={show.status === 'CANCELLED'} onClick={() => handleCancelShow(show._id)}
                               aria-label="Cancel show"
                               className="cine-btn cine-btn-ghost"
                               style={{ minHeight: '32px', padding: '0.375rem', color: 'var(--color-red-light)' }}
@@ -1068,6 +1094,19 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {activeTab === 'users' && (
+          <div className="cine-admin-grid-3">
+            {allUsers.map(account => (
+              <div className="cine-card" key={account._id} style={{ padding: '1rem', display: 'grid', gap: '0.6rem', overflowWrap: 'anywhere' }}>
+                <strong>{account.fullName}</strong>
+                <span>{account.email}</span>
+                <span>{account.role}</span>
+
+              </div>
+            ))}
           </div>
         )}
 
@@ -1096,7 +1135,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
               </div>
             </div>
 
-            <div className="cine-admin-table-wrap">
+            <div className="cine-admin-table-wrap" style={{ display: 'block' }}>
               <div style={{ overflowX: 'auto' }}>
                 <table className="cine-admin-table">
                   <thead>
@@ -1118,7 +1157,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                       return (
                         <tr key={booking._id}>
                           <td className="type-meta" style={{ color: 'var(--brand-orange)', fontWeight: 500 }}>
-                            {String(booking._id).slice(-8).toUpperCase()}
+                            {booking.bookingRef}<div>{booking.eventTitle}</div>
                           </td>
                           <td>
                             <div style={{ fontWeight: 500 }}>{userObj?.fullName || 'Guest User'}</div>
@@ -1131,12 +1170,25 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                             ₹{Number(booking.totalAmount || 0).toLocaleString()}
                           </td>
                           <td>
-                            <span className="cine-badge cine-badge-muted">{payment?.method || 'UPI'}</span>
+                            <span className="cine-badge cine-badge-muted">{payment ? payment.method + ' · ' + payment.status : 'Unpaid'}</span>
                           </td>
                           <td>
-                            <span className={`cine-badge ${booking.status === 'CANCELLED' ? 'cine-badge-red' : 'cine-badge-emerald'}`}>
+                            <span className={`cine-badge ${booking.status === 'cancelled' ? 'cine-badge-red' : 'cine-badge-emerald'}`}>
                               {booking.status}
                             </span>
+                            {booking.status !== 'cancelled' && (
+                              <button className="cine-btn cine-btn-ghost" onClick={() => setConfirmDialog({
+                                title: 'Cancel booking',
+                                message: 'Release the seats and request a refund for any captured test payment?',
+                                confirmLabel: 'Cancel booking',
+                                onConfirm: async () => {
+                                  try {
+                                    await bookingService.cancelBooking(booking._id);
+                                    await refreshData();
+                                  } catch (err) { showNotify('error', err.message); }
+                                },
+                              })}>Cancel</button>
+                            )}
                           </td>
                           <td className="type-meta" style={{ color: 'var(--text-muted)' }}>
                             {new Date(booking.bookedAt || booking.createdAt).toLocaleString('en-IN', {
@@ -1301,6 +1353,13 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                 />
               </div>
 
+              <label>Refreshments (optional)
+                <textarea rows={2} className="cine-textarea" value={newVenue.menuText || ''}
+                  onChange={e => setNewVenue({ ...newVenue, menuText: e.target.value })}
+                  placeholder="Item name | Price in rupees" />
+                <small>Use one line per item. Leave blank if the venue has no menu.</small>
+              </label>
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border-subtle)' }}>
                 <button type="button" onClick={() => setShowAddVenueModal(false)} className="cine-btn cine-btn-ghost">Cancel</button>
                 <button type="submit" className="cine-btn cine-btn-primary">Create Venue</button>
@@ -1401,12 +1460,20 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
             </div>
 
             <form onSubmit={handleCreateEvent} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <label>Location
+                <select className="cine-input" value={newEvent.city} onChange={e => setNewEvent({ ...newEvent, city: e.target.value })}>
+                  {CITIES.map(city => <option key={city.name}>{city.name}</option>)}
+                </select>
+              </label>
+              <label>Organizer
+                <input required className="cine-input" value={newEvent.organizer} onChange={e => setNewEvent({ ...newEvent, organizer: e.target.value })} />
+              </label>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Title</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Avatar: Fire and Ash"
+                  placeholder="e.g. Ramayana"
                   value={newEvent.title}
                   onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
                   className="cine-input"
@@ -1477,10 +1544,15 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                 />
               </div>
 
+              <label>Wide banner URL (optional)
+                <input type="url" className="cine-input" value={newEvent.bannerUrl}
+                  onChange={e => setNewEvent({ ...newEvent, bannerUrl: e.target.value })} />
+              </label>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Synopsis</label>
                 <textarea
                   rows={2}
+                  required
                   value={newEvent.description}
                   onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
                   placeholder="Plot summary or concert tour highlight..."
@@ -1515,7 +1587,11 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                 <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Select Event</label>
                 <select
                   value={newShow.eventId}
-                  onChange={(e) => setNewShow({ ...newShow, eventId: e.target.value })}
+                  onChange={e => {
+                    const event = events.find(item => item._id === e.target.value);
+                    setNewShow({ ...newShow, eventId: e.target.value, duration: '',
+                      format: event?.category === 'movies' ? 'Standard 2D' : 'Live' });
+                  }}
                   className="cine-select"
                 >
                   {events.map((ev) => (
@@ -1523,6 +1599,13 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                   ))}
                 </select>
               </div>
+
+              {!events.find(ev => ev._id === newShow.eventId)?.duration && (
+                <label>Duration in minutes
+                  <input className="cine-input" type="number" required min="1" max="1440"
+                    value={newShow.duration || ''} onChange={e => setNewShow({ ...newShow, duration: e.target.value })} />
+                </label>
+              )}
 
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Select Venue &amp; Hall</label>
@@ -1546,7 +1629,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                 <div>
                   <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Start Time</label>
                   <input
-                    type="datetime-local"
+                    type="datetime-local" required
                     value={newShow.startTime}
                     onChange={(e) => setNewShow({ ...newShow, startTime: e.target.value })}
                     className="cine-input type-meta"
@@ -1577,6 +1660,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
                   <option value="ScreenX">ScreenX 270°</option>
                   <option value="4DX">4DX Motion</option>
                   <option value="Standard 2D">Standard 2D</option>
+                  <option value="Live">Live performance</option>
                   <option value="Live Stadium Tour">Live Stadium Tour</option>
                 </select>
               </div>

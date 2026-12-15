@@ -21,32 +21,16 @@ export const StepDateVenue = ({ onProceedToSeats }) => {
     selectedCity,
   } = useBooking();
 
-  const dates = [
-    { label: 'TODAY', day: '05', full: 'TODAY 05' },
-    { label: 'THU', day: '06', full: 'THU 06' },
-    { label: 'FRI', day: '07', full: 'FRI 07' },
-    { label: 'SAT', day: '08', full: 'SAT 08' },
-    { label: 'SUN', day: '09', full: 'SUN 09' },
-    { label: 'MON', day: '10', full: 'MON 10' },
-    { label: 'TUE', day: '11', full: 'TUE 11' },
-  ];
-
-  // Filter venues/showtimes relevant to the selected item when showtime.eventId is present
-  const itemVenues = useMemo(() => {
-    const targetId = bookingItem?.data?.id || bookingItem?.data?._id;
-    if (!targetId) return venues;
-
-    const matched = venues
-      .map((v) => {
-        const filteredShowtimes = (v.showtimes || []).filter(
-          (st) => !st.eventId || st.eventId === targetId
-        );
-        return filteredShowtimes.length > 0 ? { ...v, showtimes: filteredShowtimes } : null;
-      })
-      .filter(Boolean);
-
-    return matched.length > 0 ? matched : venues;
-  }, [venues, bookingItem]);
+  const slots = useMemo(() => venues.flatMap(v => v.showtimes)
+    .filter(st => st.eventId === bookingItem?.data.id && new Date(st.startTime) > new Date())
+    .sort((a, b) => new Date(a.startTime) - new Date(b.startTime)), [venues, bookingItem]);
+  const dates = [...new Set(slots.map(st => st.date))].map(full => ({
+    full, label: full.split(' ').slice(1).join(' '), day: full.split(' ')[0],
+  }));
+  const itemVenues = venues.map(venue => ({
+    ...venue, showtimes: venue.showtimes.filter(st => slots.includes(st) && st.date === selectedDate),
+  })).filter(venue => venue.showtimes.length)
+    .sort((a, b) => Number(b.city === selectedCity) - Number(a.city === selectedCity));
 
   return (
     <div className="cine-container" style={{ paddingBlock: '1.75rem 9rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
@@ -65,7 +49,11 @@ export const StepDateVenue = ({ onProceedToSeats }) => {
               <button
                 key={d.full}
                 type="button"
-                onClick={() => setSelectedDate(d.full)}
+                onClick={() => {
+                  setSelectedDate(d.full);
+                  setSelectedVenue(null);
+                  setSelectedShowtime(null);
+                }}
                 aria-pressed={isSelected}
                 className={`cine-date-pill ${isSelected ? 'cine-date-pill--selected' : ''}`}
               >
@@ -103,7 +91,7 @@ export const StepDateVenue = ({ onProceedToSeats }) => {
           }}
         >
           <h3 className="cine-section-eyebrow">
-            02 / Available Cinemas &amp; Showtimes ({selectedCity})
+            02 / Available Venues &amp; Showtimes (IST)
           </h3>
           <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}>
             <Info size={14} />
@@ -253,7 +241,7 @@ export const StepDateVenue = ({ onProceedToSeats }) => {
         )}
       </div>
 
-      {selectedVenue && selectedShowtime && (
+      {selectedVenue && selectedShowtime && itemVenues.some(v => v.showtimes.some(st => st.id === selectedShowtime.id)) && (
         <div className="cine-sticky-cta-bar">
           <div
             className="cine-container"

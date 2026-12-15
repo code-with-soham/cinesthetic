@@ -111,12 +111,12 @@ export const EventDetailView = ({ eventId }) => {
                   <span className="cine-badge" style={{ backgroundColor: 'var(--brand-orange)', color: '#000000' }}>
                     {event.category}
                   </span>
-                  <span
+                  {event.ageRestriction && <span
                     className="cine-badge"
                     style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.15)' }}
                   >
                     {event.ageRestriction}
-                  </span>
+                  </span>}
                   {communityRating.count > 0 && communityRating.average !== null && (
                     <RatingBadge
                       value={communityRating.average}
@@ -132,7 +132,7 @@ export const EventDetailView = ({ eventId }) => {
                   {event.title}
                 </h1>
                 <p style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--brand-orange)' }}>
-                  Featuring: {event.artist}
+                  {event.artist}
                 </p>
               </div>
 
@@ -156,7 +156,7 @@ export const EventDetailView = ({ eventId }) => {
                       Date &amp; Time
                     </span>
                     <span style={{ fontWeight: 500, fontSize: '13px', color: '#ffffff' }}>
-                      {event.fullDate} @ {event.time}
+                      {event.fullDate}{event.time && ' · ' + event.time}
                     </span>
                   </div>
                 </div>
@@ -193,22 +193,23 @@ export const EventDetailView = ({ eventId }) => {
               >
                 <div style={{ fontVariantNumeric: 'tabular-nums' }}>
                   <span className="type-meta" style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#a1a1aa', display: 'block' }}>
-                    Passes starting at
+                    {event.scheduled ? 'Passes from' : 'CINESTHETIC'}
                   </span>
                   <span style={{ fontWeight: 600, fontSize: '1.875rem', letterSpacing: '-0.02em', color: '#ffffff' }}>
-                    ₹{event.startingPrice}
+                    {event.scheduled ? '₹' + event.startingPrice : 'No local shows'}
                   </span>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
                   <button
                     type="button"
-                    onClick={() => startBooking(event, 'event')}
+                    disabled={!event.scheduled && !event.sourceUrl}
+                    onClick={() => event.scheduled ? startBooking(event, 'event') : window.open(event.sourceUrl, '_blank', 'noopener,noreferrer')}
                     className="cine-btn cine-btn-primary cine-btn-primary-glow"
                     style={{ minHeight: '48px', paddingInline: '1.75rem', fontSize: '0.875rem' }}
                   >
                     <Ticket size={16} fill="currentColor" />
-                    <span>Select Tickets &amp; Passes</span>
+                    <span>{event.scheduled ? 'Select passes' : event.sourceUrl ? 'View source ↗' : 'Schedule pending'}</span>
                   </button>
 
                   <button
@@ -241,21 +242,22 @@ export const EventDetailView = ({ eventId }) => {
         <div className="cine-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
           <div style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
             <span className="type-meta" style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', display: 'block', lineHeight: 1 }}>
-              Passes from
+              {event.scheduled ? 'Passes from' : 'CINESTHETIC'}
             </span>
             <span style={{ fontWeight: 600, fontSize: '1.125rem', color: 'var(--text-primary)' }}>
-              ₹{event.startingPrice}
+              {event.scheduled ? '₹' + event.startingPrice : 'No local shows'}
             </span>
           </div>
 
           <button
             type="button"
-            onClick={() => startBooking(event, 'event')}
+            disabled={!event.scheduled && !event.sourceUrl}
+                    onClick={() => event.scheduled ? startBooking(event, 'event') : window.open(event.sourceUrl, '_blank', 'noopener,noreferrer')}
             className="cine-btn cine-btn-primary cine-btn-primary-glow"
             style={{ flex: 1, minHeight: '46px', fontSize: '0.875rem' }}
           >
             <Ticket size={16} fill="currentColor" />
-            <span>Select Passes</span>
+            <span>{event.scheduled ? 'Select passes' : event.sourceUrl ? 'View source ↗' : 'Schedule pending'}</span>
           </button>
         </div>
       </div>

@@ -7,6 +7,9 @@ export const CinematicIntro = ({ onComplete, children }) => {
   const [isPlaying, setIsPlaying] = useState(() => {
     if (typeof window === 'undefined') return false;
     const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    try {
+      if (window.localStorage.getItem('cinesthetic_intro_seen') === 'true') return false;
+    } catch { /* Private browsing may disable storage. */ }
     if (shouldBypassIntro(window.location.search, prefersReducedMotion)) {
       return false;
     }
@@ -44,7 +47,7 @@ export const CinematicIntro = ({ onComplete, children }) => {
   };
 
   const finishIntro = () => {
-    localStorage.setItem('cinesthetic_intro_seen', 'true');
+    try { localStorage.setItem('cinesthetic_intro_seen', 'true'); } catch { /* Storage unavailable. */ }
     setIsPlaying(false);
     if (onComplete) onComplete();
   };
@@ -275,7 +278,7 @@ export const CinematicIntro = ({ onComplete, children }) => {
                   <span className="cine-intro-archive font-serif-editorial">archive</span>
                 </h1>
                 <p className="cine-intro-subtitle font-serif-editorial">
-                  Private Curated Cinema & Stage Experiences
+                  Films, music and culture across India
                 </p>
               </motion.div>
             </motion.div>
@@ -314,7 +317,7 @@ export const CinematicIntro = ({ onComplete, children }) => {
 
             {/* Bottom Progress Indicator */}
             <div className="cine-intro-footer">
-              <span className="cine-intro-tag cine-header-label-md">IMAX Archive Experience</span>
+              <span className="cine-intro-tag cine-header-label-md">Indian Cinema & Live Events</span>
               <div className="cine-intro-progress-track">
                 <motion.div
                   initial={{ width: '0%' }}

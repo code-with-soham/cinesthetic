@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useBooking } from '../context/BookingContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { ShieldCheck, ArrowUp, ArrowUpRight, Twitter, Instagram, Github } from 'lucide-react';
+import { ShieldCheck, ArrowUp, ArrowUpRight } from 'lucide-react';
 
 export const Footer = () => {
   const { viewState, setViewState, setSelectedCategory } = useBooking();
@@ -73,11 +73,11 @@ export const Footer = () => {
             </div>
 
             <p className="type-body" style={{ fontSize: '13px', color: 'var(--text-secondary)', maxWidth: '28rem' }}>
-              The premier entertainment ticketing destination for certified Laser IMAX 3D, Dolby Atmos auditoriums, and curated live cultural performances.
+              Discover Indian cinema, live music, stand-up and cultural festivals.
             </p>
 
             <div className="type-meta" style={{ fontSize: '11px', color: 'var(--text-secondary)', paddingTop: '0.25rem' }}>
-              120+ Certified Audiophile Venues Connected
+              Local test bookings only. Passes are not valid for admission.
             </div>
           </div>
 
@@ -90,7 +90,7 @@ export const Footer = () => {
                   onClick={() => navigateToSection('now-showing-section', 'movies')}
                   className="cine-footer-link"
                 >
-                  <span>Now Showing in Cinemas</span>
+                  <span>Recent Releases</span>
                   <ArrowUpRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 </button>
               </li>
@@ -100,7 +100,7 @@ export const Footer = () => {
                   onClick={() => navigateToSection('concerts-section', 'concerts')}
                   className="cine-footer-link"
                 >
-                  <span>Live Concerts & Standup</span>
+                  <span>Live Concerts</span>
                   <ArrowUpRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 </button>
               </li>
@@ -120,7 +120,7 @@ export const Footer = () => {
                   onClick={() => navigateToSection('coming-soon-section')}
                   className="cine-footer-link"
                 >
-                  <span>Coming Soon & Pre-Book</span>
+                  <span>Coming Soon</span>
                   <ArrowUpRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 </button>
               </li>
@@ -128,41 +128,41 @@ export const Footer = () => {
           </div>
 
           <div className="cine-footer-col">
-            <h4 className="cine-footer-heading">Cinema Formats</h4>
+            <h4 className="cine-footer-heading">Explore India</h4>
             <ul className="cine-footer-format-list">
               <li className="cine-footer-format-item">
                 <span className="cine-footer-dot" />
-                <span>IMAX with Laser 3D (4K Twin)</span>
+                <span>Hindi and Bengali cinema</span>
               </li>
               <li className="cine-footer-format-item">
                 <span className="cine-footer-dot" />
-                <span>Dolby Atmos 64-Channel Sound</span>
+                <span>South Indian films</span>
               </li>
               <li className="cine-footer-format-item">
                 <span className="cine-footer-dot" />
-                <span>4DX Motion & Sensory Effects</span>
+                <span>Music and comedy</span>
               </li>
               <li className="cine-footer-format-item">
                 <span className="cine-footer-dot" />
-                <span>VIP Recliner & Gourmet Lounges</span>
+                <span>Festivals and workshops</span>
               </li>
             </ul>
           </div>
 
           <div className="cine-footer-trust-col">
-            <h4 className="cine-footer-heading">Ticketing Guarantee</h4>
+            <h4 className="cine-footer-heading">My bookings</h4>
             <div className="cine-footer-trust-list">
               <div className="cine-footer-trust-item">
                 <ShieldCheck size={16} style={{ color: 'var(--color-emerald)', flexShrink: 0, marginTop: '2px' }} />
-                <span>100% Guaranteed Reserved Seating</span>
+                <span>Timed seat reservations</span>
               </div>
               <div className="cine-footer-trust-item">
                 <ShieldCheck size={16} style={{ color: 'var(--color-emerald)', flexShrink: 0, marginTop: '2px' }} />
-                <span>Instant Digital QR & Wallet Passes</span>
+                <span>Downloadable QR Passes</span>
               </div>
               <div className="cine-footer-trust-item">
                 <ShieldCheck size={16} style={{ color: 'var(--color-emerald)', flexShrink: 0, marginTop: '2px' }} />
-                <span>Instant Refunds on Show Cancellations</span>
+                <span>Manage Bookings in My Tickets</span>
               </div>
             </div>
           </div>
@@ -170,9 +170,9 @@ export const Footer = () => {
 
         <div className="cine-footer-bottom">
           <div className="cine-footer-legal">
-            <span>© 2026 CINESTHETIC Entertainment Inc.</span>
+            <span>© 2026 CINESTHETIC</span>
             <span className="cine-footer-sep" aria-hidden="true">•</span>
-            <span>256-Bit SSL Encrypted Booking Engine</span>
+            <span>Razorpay Test Checkout</span>
             <span className="cine-footer-sep" aria-hidden="true">•</span>
             <button
               type="button"
@@ -189,35 +189,7 @@ export const Footer = () => {
             </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <a
-              href="https://twitter.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Twitter"
-              className="cine-footer-social-btn"
-            >
-              <Twitter size={16} />
-            </a>
-            <a
-              href="https://instagram.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Instagram"
-              className="cine-footer-social-btn"
-            >
-              <Instagram size={16} />
-            </a>
-            <a
-              href="https://github.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="GitHub"
-              className="cine-footer-social-btn"
-            >
-              <Github size={16} />
-            </a>
-          </div>
+
         </div>
       </div>
 

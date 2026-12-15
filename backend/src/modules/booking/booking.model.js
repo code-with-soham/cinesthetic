@@ -19,6 +19,8 @@ const bookingSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    holdUntil: Date,
+    razorpayOrderId: { type: String, unique: true, sparse: true },
     bookingRef: {
       type: String,
       required: true,
@@ -33,6 +35,7 @@ const bookingSchema = new mongoose.Schema(
     eventTitle: { type: String, required: true },
     eventPoster: { type: String, default: "" },
     venueName: { type: String, default: "" },
+    hallName: String,
     showDateLabel: { type: String, default: "" },
     showTimeLabel: { type: String, default: "" },
     format: { type: String, default: "2D" },

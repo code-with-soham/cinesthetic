@@ -45,84 +45,60 @@ CINESTHETIC/
 
 ---
 
-## Prerequisites
+## Run the app locally
 
-- **Node.js**: v20+ (tested on Node v24.x)
-- **MongoDB**: Local MongoDB (`mongod --replSet rs0`), MongoDB Atlas, or Docker Compose
-- **Redis**: Optional for production caching (`REDIS_URL`). Automatically falls back to an in-memory cache in local development if omitted.
+Use Node.js 22.20 or later and npm. From the repository root, install dependencies on a fresh checkout, then start both services.
 
----
-
-## Environment Configuration
-
-1. Copy environment templates (never commit `.env` files to Git):
-   ```bash
-   cp backend/.env.example backend/.env
-   cp frontend/.env.example frontend/.env
-   ```
-2. Set strong `JWT_SECRET` and your `MONGO_URI` in `backend/.env`. Add `TMDB_ACCESS_TOKEN` or `TMDB_API_KEY` if you want live TMDB metadata enrichment.
-3. In `frontend/.env`, leave `VITE_API_BASE_URL` unset (or set to `""`) in Vite dev to use the built-in `/api` proxy, or point to your deployed backend URL (e.g. `https://api.example.com`).
-
----
-
-## Local Development Commands
-
-### 1. Backend API Server (`http://localhost:5000`)
-
-```bash
-cd backend
-npm install
+```powershell
+npm run setup
 npm run dev
 ```
 
-*(For quick local evaluation without a local MongoDB daemon installed, set `USE_IN_MEMORY_DB=true AUTO_SEED=true` when starting.)*
+Open [CINESTHETIC](http://127.0.0.1:5173) and check [API health](http://127.0.0.1:5173/api/health). Vite proxies requests to Express on port 5000. The first setup may download a MongoDB binary. Stop the app with Ctrl+C in the terminal that started it.
 
-### 2. Frontend Web Application (`http://localhost:5173`)
+The local launcher uses a single-node MongoDB replica set on port 27173 with data in the ignored `backend/.local-db` folder. It uses an in-process cache and ignores configured MongoDB and Redis URLs. The local database `cinestore_india` contains an [Indian catalogue](CATALOGUE.md) when first initialized. The old local `cinesthetic` database is retained separately. To inspect it, set `LOCAL_DB_NAME=cinesthetic` before starting the development launcher. The catalogue is a dated snapshot. No external booking inventory is imported.
 
-```bash
-cd frontend
-npm install
-npm run dev
+**Local admin** uses `admin@cinestore.in` and `admin123` on a new local database without a custom administrator. Change this password before sharing access. Never use these development credentials in production. Customers use **Sign Up** with their own email or Google. Each new customer session requires an emailed code. Follow the [email, Google and Razorpay setup guide](SETUP.md) before testing customer sign-in or payments.
+
+## Publish and book a show
+
+1. Sign in using the Admin tab. In **Venues & Halls**, create a venue and add a hall. The hall form generates numbered seats. The first two rows are premium.
+2. Choose an existing catalogue entry or publish a title in **Events & Movies**. In **Shows**, select the title and hall, set a future start time, format and price, then schedule it. Start times use the administrator's browser time zone. The customer schedule displays Indian time.
+3. Sign in as a customer, search for the title, and select a date, venue and seats. Continue to checkout to hold the seats for five minutes. Going back releases them. Premium seats cost 1.5 times the base price.
+4. Optionally apply a code such as `CINE2026`. Follow the Razorpay setup below before paying. A confirmed booking has a downloadable test pass with a QR code. **My Tickets** offers payment status checks for pending orders and cancellation for active bookings.
+5. In **Bookings**, an admin can inspect payment and refund status and cancel bookings. Resolve active bookings and holds before cancelling a show. The **Users** section is read-only.
+
+## Razorpay test checkout
+
+Use a Razorpay Test Mode account and [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Enable automatic capture. Add the following variables in `backend/.env`. The development launcher reloads these keys on save. Other launch modes require a restart.
+
+```dotenv
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
 ```
 
-Vite automatically proxies `/api/*` requests to `http://localhost:5000`.
+The first two values are required. The key ID must start with `rzp_test_`. Keep all secrets on the server. Never commit the file or place secrets in frontend environment variables. Missing credentials block payment. This project only accepts test payments.
 
-### Demo Seed Credentials (when `AUTO_SEED=true` on empty DB)
-- **User**: `koushik.hashcode@gmail.com` / `user123`
-- **Admin**: `admin@cinestore.in` / `admin123`
+For automatic recovery after a missed browser callback, configure an HTTPS webhook at `/api/payments/webhook` for `payment.captured`, `refund.processed` and `refund.failed`. Set the webhook secret to the same distinct value on the server and in the Razorpay dashboard. A local-only server cannot receive remote webhooks. A pending order can also be checked manually under **My Tickets**.
 
----
+The API calculates prices, creates an INR order, verifies the checkout signature and fetches payment details from Razorpay before confirmation. A late capture after seat expiry triggers a refund request. Pending refunds need a webhook or dashboard follow-up.
 
-## Testing & Verification
+## Use a configured database
 
-```bash
-# Backend unit & MongoDB integration tests (Vitest)
-cd backend && npm test
+`npm start` runs both services using the backend environment, including `MONGO_URI`. Use an initialized MongoDB replica set or Atlas with a database name. Set a private `JWT_SECRET`, and optionally `REDIS_URL` and TMDB credentials. Set `AUTO_SEED=false` for existing data. To provision an administrator in a new database, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` together. Remove them after the first successful startup. Existing customer accounts are never automatically promoted.
 
-# Frontend JS utility tests (Node built-in test runner)
-cd frontend && npm test
+The merged authentication API accepts existing bcrypt and scrypt password hashes. Existing sessions may require signing in again. Old database records are not renamed. An older MongoDB text index using the default `language` override can reject multilingual titles. Review existing indexes before using a legacy database. The new event text index uses `searchLanguage`.
+
+## Verification
+
+```powershell
+npm test
+npm run build
 ```
 
----
+The backend integration suite uses isolated MongoDB instances and simulated gateway replies. It tests role restrictions, seat contention, duplicate payment verification, mismatched amounts, invalid signatures, late captures and cancellations. The frontend build is written to `frontend/dist`.
 
-## Production Build & Deployment
+## Docker development stack
 
-### Frontend Static Production Bundle
-```bash
-cd frontend
-npm ci
-VITE_API_BASE_URL=https://api.your-domain.com npm run build
-```
-Serve `frontend/dist/` via Nginx, Caddy, Vercel, or Cloudflare Pages.
-
-### Backend Production Server
-```bash
-cd backend
-npm ci --omit=dev
-NODE_ENV=production PORT=5000 MONGO_URI="..." REDIS_URL="..." JWT_SECRET="..." npm start
-```
-
-### Docker Compose
-```bash
-docker compose up --build -d
-```
+Use a root `.env` for Compose variables, including the Razorpay test credentials, mail settings and Google client ID. Run `docker compose up --build`. The frontend container serves the Vite build through nginx and proxies `/api` to Express. MongoDB and Redis use named volumes. The Compose stack and local launcher use the same web ports by default, so run one at a time.

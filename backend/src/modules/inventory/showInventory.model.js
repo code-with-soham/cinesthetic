@@ -25,8 +25,10 @@ const showInventorySchema = new mongoose.Schema(
     heldByUserId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
+      select: false,
       default: null,
     },
+    bookingId: { type: mongoose.Schema.Types.ObjectId, ref: "Booking", default: null, select: false },
     version: {
       type: Number,
       default: 0,

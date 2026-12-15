@@ -11,17 +11,6 @@ function toRowLabel(index) {
   return `${String.fromCharCode(65 + first)}${String.fromCharCode(65 + second)}`;
 }
 
-function isStandaloneTransactionError(error) {
-  const msg = error?.message || "";
-  return (
-    error?.code === 20 ||
-    error?.code === 263 ||
-    msg.includes("Transaction numbers are only allowed on a replica set") ||
-    msg.includes("Sessions are not supported") ||
-    msg.includes("does not support retryable writes")
-  );
-}
-
 export async function generateSeatsForHall(
   hallId,
   totalRows,
@@ -88,7 +77,7 @@ export async function getShowSeats(showId) {
     });
 }
 
-export async function holdSeats(showId, seatIds) {
+export async function holdSeats(showId, seatIds, userId) {
   if (!seatIds || seatIds.length === 0) {
     throw new Error("At least one seat is required");
   }
@@ -114,7 +103,8 @@ export async function holdSeats(showId, seatIds) {
       showId,
       uniqueSeatIds,
       holdUntil,
-      session
+      session,
+      userId
     );
 
     if (result.modifiedCount !== uniqueSeatIds.length) {
@@ -133,31 +123,16 @@ export async function holdSeats(showId, seatIds) {
   } catch (error) {
     await session.abortTransaction().catch(() => {});
 
-    if (isStandaloneTransactionError(error)) {
-      const fallbackResult = await showInventoryRepository.holdSeats(
-        showId,
-        uniqueSeatIds,
-        holdUntil
-      );
-      if (fallbackResult.modifiedCount !== uniqueSeatIds.length) {
-        const err = new Error("One or more seats are not available");
-        err.statusCode = 409;
-        throw err;
-      }
-      return {
-        success: true,
-        seatIds: uniqueSeatIds,
-        holdUntil,
-      };
+    if (error.hasErrorLabel?.("TransientTransactionError")) {
+      throw Object.assign(new Error("Seats changed, please select again"), { statusCode: 409 });
     }
-
     throw error;
   } finally {
     await session.endSession();
   }
 }
 
-export async function releaseSeats(showId, seatIds) {
+export async function releaseSeats(showId, seatIds, userId) {
   if (!seatIds || seatIds.length === 0) {
     throw new Error("At least one seat is required");
   }
@@ -176,7 +151,8 @@ export async function releaseSeats(showId, seatIds) {
     const result = await showInventoryRepository.releaseSeats(
       showId,
       uniqueSeatIds,
-      session
+      session,
+      userId
     );
 
     if (result.modifiedCount !== uniqueSeatIds.length) {
@@ -194,22 +170,9 @@ export async function releaseSeats(showId, seatIds) {
   } catch (error) {
     await session.abortTransaction().catch(() => {});
 
-    if (isStandaloneTransactionError(error)) {
-      const fallbackResult = await showInventoryRepository.releaseSeats(
-        showId,
-        uniqueSeatIds
-      );
-      if (fallbackResult.modifiedCount !== uniqueSeatIds.length) {
-        const err = new Error("One or more seats are not held");
-        err.statusCode = 409;
-        throw err;
-      }
-      return {
-        success: true,
-        seatIds: uniqueSeatIds,
-      };
+    if (error.hasErrorLabel?.("TransientTransactionError")) {
+      throw Object.assign(new Error("Seats changed, please select again"), { statusCode: 409 });
     }
-
     throw error;
   } finally {
     await session.endSession();

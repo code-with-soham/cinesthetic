@@ -1,0 +1,11 @@
+{
+  "name": "cinesthetic",
+  "private": true,
+  "scripts": {
+    "setup": "cd backend && npm ci && cd ../frontend && npm ci",
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs --configured",
+    "test": "cd backend && npm test && cd ../frontend && npm test",
+    "build": "npm run build --prefix frontend"
+  }
+}

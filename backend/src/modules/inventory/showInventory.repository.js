@@ -26,7 +26,7 @@ export async function createMany(inventoryData) {
   return ShowInventory.insertMany(inventoryData);
 }
 
-export async function holdSeats(showId, seatIds, holdUntil, session) {
+export async function holdSeats(showId, seatIds, holdUntil, session, userId) {
   const options = session ? { session } : {};
   return ShowInventory.updateMany(
     {
@@ -38,6 +38,8 @@ export async function holdSeats(showId, seatIds, holdUntil, session) {
       $set: {
         status: "HELD",
         holdUntil,
+        heldByUserId: userId,
+        bookingId: null,
       },
       $inc: {
         version: 1,
@@ -47,40 +49,22 @@ export async function holdSeats(showId, seatIds, holdUntil, session) {
   );
 }
 
-export async function releaseSeats(showId, seatIds, session) {
+export async function releaseSeats(showId, seatIds, session, userId) {
   const options = session ? { session } : {};
   return ShowInventory.updateMany(
     {
       showId,
       seatId: { $in: seatIds },
       status: "HELD",
+      heldByUserId: userId,
+      bookingId: null,
     },
     {
       $set: {
         status: "AVAILABLE",
         holdUntil: null,
         heldByUserId: null,
-      },
-      $inc: {
-        version: 1,
-      },
-    },
-    options
-  );
-}
-
-export async function bookSeats(showId, seatIds, session) {
-  const options = session ? { session } : {};
-  return ShowInventory.updateMany(
-    {
-      showId,
-      seatId: { $in: seatIds },
-      status: { $in: ["AVAILABLE", "HELD"] },
-    },
-    {
-      $set: {
-        status: "BOOKED",
-        holdUntil: null,
+        bookingId: null,
       },
       $inc: {
         version: 1,
@@ -102,6 +86,7 @@ export async function releaseExpiredHolds(showId) {
         status: "AVAILABLE",
         holdUntil: null,
         heldByUserId: null,
+        bookingId: null,
       },
       $inc: {
         version: 1,

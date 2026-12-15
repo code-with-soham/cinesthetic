@@ -12,7 +12,7 @@ export class CacheKeys {
   }
 
   static venuePattern(venueId) {
-    return venueId ? `${this.prefix}:${this.version}:venue:${venueId}` : `${this.prefix}:${this.version}:venue:*`;
+    return venueId ? `${this.prefix}:${this.version}:venue:${venueId}` : `${this.prefix}:${this.version}:venue*:*`;
   }
 
   // Event cache

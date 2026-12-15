@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useBooking } from '../../context/BookingContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { CreditCard, Plus, Minus, Check, ShieldCheck, AlertCircle, LogIn } from 'lucide-react';
+import { Plus, Minus, Check, ShieldCheck, AlertCircle, LogIn } from 'lucide-react';
 
 export const StepCheckout = () => {
   useEffect(() => {
@@ -20,7 +20,8 @@ export const StepCheckout = () => {
     applyPromoCode,
     discountPercentage,
     completePayment,
-    selectedCity,
+    holdUntil,
+    checkoutLocked,
     setViewState,
   } = useBooking();
   const { isAuthenticated, openAuthModal } = useAuth();
@@ -28,25 +29,28 @@ export const StepCheckout = () => {
   const [inputCode, setInputCode] = useState('');
   const [codeError, setCodeError] = useState(false);
   const [codeSuccess, setCodeSuccess] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('card');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((new Date(holdUntil).getTime() - now) / 1000));
   const [isProcessing, setIsProcessing] = useState(false);
   const [checkoutError, setCheckoutError] = useState(null);
 
   const isMovie = bookingItem?.type === 'movie';
   const itemData = bookingItem?.data;
 
-  const ticketBasePrice = isMovie
-    ? selectedSeats.reduce((sum, s) => sum + s.price, 0)
-    : selectedSeats.length * (itemData?.startingPrice || 65);
-
+  const ticketBasePrice = selectedSeats.reduce((sum, s) => sum + s.price, 0);
   const foodTotal = foodAddons.reduce((sum, f) => sum + f.price * f.quantity, 0);
-  const subtotal = (ticketBasePrice || 40) + foodTotal;
-  const discountAmount = (subtotal * discountPercentage) / 100;
+  const subtotal = ticketBasePrice + foodTotal;
+  const discountAmount = Math.round(Math.round(subtotal * 100) * discountPercentage / 100) / 100;
   const convenienceFee = 4.5;
-  const grandTotal = Math.max(0, subtotal - discountAmount + convenienceFee);
+  const grandTotal = Math.round((subtotal - discountAmount + convenienceFee) * 100) / 100;
 
   const handleApplyCode = (e) => {
     e.preventDefault();
+    if (checkoutLocked || isProcessing) return;
     const success = applyPromoCode(inputCode);
     if (success) {
       setCodeSuccess(true);
@@ -66,11 +70,8 @@ export const StepCheckout = () => {
     }
 
     setIsProcessing(true);
-    const mappedMethod =
-      paymentMethod === 'card' ? 'card' : paymentMethod === 'upi' ? 'upi' : 'wallet';
-
     try {
-      await completePayment(mappedMethod);
+      await completePayment(grandTotal);
     } catch (err) {
       setCheckoutError(err?.message || 'Payment could not be processed. Please try again.');
     } finally {
@@ -121,10 +122,10 @@ export const StepCheckout = () => {
                   {itemData.title}
                 </h4>
                 <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {isMovie ? selectedVenue?.name : itemData.venueName}, {selectedCity}
+                  {selectedVenue?.name}, {selectedVenue?.city}
                 </p>
                 <p className="type-meta" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  {isMovie ? selectedShowtime?.time : itemData.time} ({selectedShowtime?.format || 'IMAX'})
+                  {selectedShowtime?.date} · {selectedShowtime?.time} IST ({selectedShowtime?.format || 'IMAX'})
                 </p>
               </div>
             </div>
@@ -132,29 +133,23 @@ export const StepCheckout = () => {
             <div className="type-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', fontSize: '12px' }}>
               <span style={{ color: 'var(--text-muted)' }}>Reserved Seats:</span>
               <span style={{ fontWeight: 500, color: 'var(--brand-orange)' }}>
-                {selectedSeats.length > 0 ? selectedSeats.map((s) => s.id).join(', ') : '2 Passes'}
+                {selectedSeats.map((s) => s.id).join(', ')}
               </span>
             </div>
           </div>
 
-          <div className="cine-card" style={{ padding: '1.375rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem' }}>
-              <h3 className="cine-section-eyebrow">02 / Gourmet Cinema Snacks &amp; Drinks</h3>
+          {foodAddons.length > 0 && <div className="cine-card" style={{ padding: '1.375rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div>
+              <h3 className="cine-section-eyebrow">02 / Venue refreshments</h3>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Prepared fresh and delivered to your seat
+                Optional items offered by this venue
               </p>
             </div>
 
             <div className="cine-addons-grid">
               {foodAddons.map((food) => (
                 <div key={food.id} className="cine-addon-card">
-                  <img
-                    src={food.image}
-                    alt={food.name}
-                    loading="lazy"
-                    decoding="async"
-                    style={{ width: '56px', height: '56px', objectFit: 'cover', borderRadius: 'var(--radius-badge)', flexShrink: 0 }}
-                  />
+
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h5 className="cine-truncate" style={{ fontWeight: 500, fontSize: '13px' }}>
                       {food.name}
@@ -178,7 +173,7 @@ export const StepCheckout = () => {
                   >
                     <button
                       type="button"
-                      onClick={() => updateFoodQuantity(food.id, -1)}
+                      disabled={checkoutLocked || isProcessing} onClick={() => updateFoodQuantity(food.id, -1)}
                       aria-label={`Remove one ${food.name}`}
                       className="cine-btn-ghost"
                       style={{ width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', borderRadius: 'var(--radius-badge)' }}
@@ -190,7 +185,7 @@ export const StepCheckout = () => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => updateFoodQuantity(food.id, 1)}
+                      disabled={checkoutLocked || isProcessing} onClick={() => updateFoodQuantity(food.id, 1)}
                       aria-label={`Add one ${food.name}`}
                       className="cine-btn-ghost"
                       style={{ width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', borderRadius: 'var(--radius-badge)' }}
@@ -201,13 +196,13 @@ export const StepCheckout = () => {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
 
         <div style={{ position: 'sticky', top: '120px' }}>
           <div className="cine-card" style={{ padding: '1.375rem', borderColor: 'var(--border-strong)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 className="cine-section-eyebrow" style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem' }}>
-              03 / Payment Summary
+              {foodAddons.length ? '03' : '02'} / Payment Summary
             </h3>
 
             {!isAuthenticated && (
@@ -243,6 +238,7 @@ export const StepCheckout = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <input
                   id="checkout-promo-code"
+                  disabled={isProcessing || checkoutLocked}
                   type="text"
                   value={inputCode}
                   onChange={(e) => setInputCode(e.target.value)}
@@ -252,6 +248,7 @@ export const StepCheckout = () => {
                 />
                 <button
                   type="submit"
+                  disabled={isProcessing || checkoutLocked}
                   className="cine-btn cine-btn-secondary"
                   style={{ minHeight: '42px', paddingInline: '1rem' }}
                 >
@@ -282,13 +279,13 @@ export const StepCheckout = () => {
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                <span>Tickets ({selectedSeats.length || 2}):</span>
+                <span>Tickets ({selectedSeats.length}):</span>
                 <span>₹{ticketBasePrice.toFixed(2)}</span>
               </div>
 
               {foodTotal > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Gourmet Add-ons:</span>
+                  <span>Refreshments</span>
                   <span>₹{foodTotal.toFixed(2)}</span>
                 </div>
               )}
@@ -327,33 +324,19 @@ export const StepCheckout = () => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
               <span className="type-meta" style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)' }}>
-                Select Payment Method
+                Razorpay · Test mode
               </span>
-              <div className="cine-pm-grid">
-                {[
-                  { id: 'card', label: 'Credit Card', icon: <CreditCard size={16} /> },
-                  { id: 'apple', label: 'Apple Pay', icon: <span style={{ fontWeight: 600 }}>Pay</span> },
-                  { id: 'google', label: 'Google Pay', icon: <span style={{ fontWeight: 600 }}>GPay</span> },
-                  { id: 'upi', label: 'UPI / NetBank', icon: <span style={{ fontWeight: 600 }}>UPI</span> },
-                ].map((pm) => (
-                  <button
-                    key={pm.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(pm.id)}
-                    aria-pressed={paymentMethod === pm.id}
-                    className={`cine-pm-btn ${paymentMethod === pm.id ? 'cine-pm-btn--active' : ''}`}
-                  >
-                    {pm.icon}
-                    <span className="cine-truncate">{pm.label}</span>
-                  </button>
-                ))}
-              </div>
+              <p role="status">
+                {seconds ? `Seats held for ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+                  : 'Hold expired. Go back to select seats again.'}
+              </p>
+              {checkoutLocked && <p>Order created. Retry this order or go back to change your selection.</p>}
             </div>
 
             <button
               type="button"
               onClick={handlePayNow}
-              disabled={isProcessing}
+              disabled={isProcessing || (!seconds && !checkoutLocked)}
               className="cine-btn cine-btn-primary cine-btn-primary-glow"
               style={{ width: '100%', minHeight: '50px', fontSize: '0.875rem' }}
             >
@@ -364,7 +347,7 @@ export const StepCheckout = () => {
             </button>
 
             <p className="type-meta" style={{ fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              256-Bit Encrypted Secure Payment Checkout
+              Use test payment details only
             </p>
           </div>
         </div>
@@ -384,7 +367,7 @@ export const StepCheckout = () => {
           <button
             type="button"
             onClick={handlePayNow}
-            disabled={isProcessing}
+            disabled={isProcessing || (!seconds && !checkoutLocked)}
             className="cine-btn cine-btn-primary cine-btn-primary-glow"
             style={{ flex: 1, minHeight: '46px', fontSize: '0.875rem' }}
           >

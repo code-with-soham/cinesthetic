@@ -6,7 +6,9 @@ const EventSchema = new mongoose.Schema(
     category: { type: String, required: true, trim: true, index: true },
     dateLocation: { type: String, required: true },
     city: { type: String, required: true, trim: true, index: true },
-    duration: { type: Number, required: true },
+    duration: { type: Number, min: 1, required() { return !this.sourceUrl; } },
+    sourceUrl: String,
+    featureOrder: Number,
     language: { type: String, required: true, trim: true },
     organizer: { type: String, required: true, trim: true, index: true },
     hostname: { type: String, required: true, trim: true, index: true },
@@ -78,6 +80,7 @@ EventSchema.index(
   },
   {
     default_language: "none",
+    language_override: "searchLanguage",
   }
 );
 

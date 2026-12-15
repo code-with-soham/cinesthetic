@@ -4,7 +4,7 @@ function handlePaymentError(res, error) {
   const status = error?.statusCode || 500;
   return res.status(status).json({
     success: false,
-    message: error?.message || "Payment error",
+    message: status === 500 ? "Request failed. Please retry." : error?.message || "Payment error",
   });
 }
 

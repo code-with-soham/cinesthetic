@@ -5,24 +5,14 @@ export const authService = {
     return getAuthToken();
   },
 
-  async login(email, password) {
-    const res = await apiRequest('/api/auth/login', {
-      method: 'POST',
-      body: { email, password },
-    });
-    const { user, token } = res.data;
-    setAuthToken(token);
-    return { user, token };
+  async config() {
+    return (await apiRequest('/api/auth/config')).data;
   },
 
-  async register({ fullName, email, password, phone }) {
-    const res = await apiRequest('/api/auth/register', {
-      method: 'POST',
-      body: { fullName, email, password, phone },
-    });
-    const { user, token } = res.data;
-    setAuthToken(token);
-    return { user, token };
+  async authenticate(action, body) {
+    const { data } = await apiRequest('/api/auth/' + action, { method: 'POST', body });
+    if (data.token) setAuthToken(data.token, data.tokens?.refreshToken);
+    return data;
   },
 
   async logout() {
@@ -44,10 +34,19 @@ export const authService = {
     try {
       const res = await apiRequest('/api/auth/me', { token });
       return res.data;
-    } catch {
-      setAuthToken(null);
+    } catch (error) {
+      if (error.status === 401) setAuthToken(null);
       return null;
     }
+  },
+
+  async updateProfile(data) {
+    return (await apiRequest('/api/auth/profile', { method: 'PUT', body: data })).data;
+  },
+
+  async changePassword(data) {
+    await apiRequest('/api/auth/password/change', { method: 'POST', body: data });
+    setAuthToken(null);
   },
 
   async toggleSavedItem(itemId) {

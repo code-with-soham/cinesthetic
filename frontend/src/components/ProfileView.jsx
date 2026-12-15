@@ -22,8 +22,11 @@ import {
 import { RatingBadge } from './Rating/index.js';
 import { computeCommunitySummary } from '../utils/ratings.js';
 
+import { bookingService } from '../services/bookingService.js';
+import { AccountSettings } from './AccountSettings.jsx';
+
 export const ProfileView = ({ initialTab = 'tickets' }) => {
-  const { myTickets, savedItemIds, movies, events, setViewState, getItemReviews, cancelUserBooking } = useBooking();
+  const { myTickets, savedItemIds, movies, events, setViewState, getItemReviews, refreshMyBookings, cancelUserBooking } = useBooking();
   const { currentUser, isAuthenticated, isAdmin, logout, openAuthModal } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -33,6 +36,10 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (activeTab === 'tickets' && isAuthenticated) void refreshMyBookings();
+  }, [activeTab, isAuthenticated, refreshMyBookings]);
 
   const savedMovies = movies.filter((m) => savedItemIds.includes(m.id));
   const savedEvents = events.filter((e) => savedItemIds.includes(e.id));
@@ -53,10 +60,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
     setCancelError(null);
     setCancellingId(bookingId);
     try {
-      const res = await cancelUserBooking(bookingId);
-      if (!res?.success) {
-        setCancelError(res?.message || 'Unable to cancel booking.');
-      }
+      await cancelUserBooking(bookingId);
     } catch (err) {
       setCancelError(err?.message || 'Unable to cancel booking.');
     } finally {
@@ -282,11 +286,11 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                   return (
                     <div
                       key={tkt.ticketId}
-                      onClick={() => setViewState({ type: 'ticket-success', ticket: tkt })}
+                      onClick={() => tkt.status === 'confirmed' && setViewState({ type: 'ticket-success', ticket: tkt })}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                        if (tkt.status === 'confirmed' && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           setViewState({ type: 'ticket-success', ticket: tkt });
                         }
@@ -322,7 +326,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                             {tkt.title}
                           </h3>
                           <p className="cine-truncate" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            {tkt.venue}, {tkt.city}
+                            {tkt.venue}
                           </p>
                           <p className="type-meta" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                             {tkt.date} @ {tkt.time}
@@ -364,10 +368,20 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                               <span>{cancellingId === idKey ? 'Cancelling...' : 'Cancel'}</span>
                             </button>
                           )}
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--brand-orange)', fontWeight: 600 }}>
-                            <QrCode size={16} />
-                            <span>View Pass →</span>
-                          </span>
+                          {tkt.status === 'confirmed' && <span><QrCode size={16} /> View Pass →</span>}
+                          {tkt.status === 'pending' && tkt.hasOrder && (
+                            <button className="cine-btn cine-btn-secondary" onClick={async (e) => {
+                              e.stopPropagation();
+                              setCancelError(null);
+                              try {
+                                await bookingService.syncPayment(idKey);
+                              } catch (err) {
+                                setCancelError(err.message);
+                              } finally {
+                                await refreshMyBookings();
+                              }
+                            }}>Check payment</button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -452,7 +466,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                               </p>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', paddingTop: '2px' }}>
                                 <span className="type-meta" style={{ fontSize: '12px', color: 'var(--brand-orange)', fontWeight: 500 }}>
-                                  From ₹{ev.startingPrice}
+                                  {ev.scheduled ? 'From ₹' + ev.startingPrice : ev.fullDate}
                                 </span>
                                 {evSummary.count > 0 && evSummary.average !== null && (
                                   <RatingBadge value={evSummary.average} maxScale={5} showScale variant="inline" />
@@ -481,10 +495,10 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                 </span>
               </div>
               <h4 className="font-display" style={{ fontWeight: 500, fontSize: '1.125rem' }}>
-                15% Off on IMAX &amp; Dolby Tickets
+                15% off your subtotal
               </h4>
               <p style={{ fontSize: '12px', lineHeight: 1.6, color: 'var(--text-muted)' }}>
-                Valid for all bookings above ₹500. Enter code at checkout.
+                Apply at checkout before the convenience fee.
               </p>
             </div>
 
@@ -496,10 +510,10 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                 </span>
               </div>
               <h4 className="font-display" style={{ fontWeight: 500, fontSize: '1.125rem' }}>
-                25% Discount on Recliner Lounges
+                25% off your subtotal
               </h4>
               <p style={{ fontSize: '12px', lineHeight: 1.6, color: 'var(--text-muted)' }}>
-                Valid for premium VIP recliner seats on weekends.
+                Apply at checkout before the convenience fee.
               </p>
             </div>
           </div>
@@ -516,34 +530,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                 <span className="cine-badge cine-badge-muted">User Document</span>
               </div>
               {isAuthenticated && currentUser ? (
-                <div className="type-meta" style={{ fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>User _id:</span>
-                    <span style={{ fontWeight: 500, wordBreak: 'break-all' }}>{currentUser._id}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>fullName:</span>
-                    <span>{currentUser.fullName}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>email:</span>
-                    <span style={{ color: 'var(--brand-orange)' }}>{currentUser.email}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>role:</span>
-                    <span className={`cine-badge ${isAdmin ? 'cine-badge-amber' : 'cine-badge-orange'}`}>
-                      {currentUser.role}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>phone:</span>
-                    <span>{currentUser.phone || '—'}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', paddingBlock: '0.5rem', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>createdAt:</span>
-                    <span style={{ color: 'var(--text-muted)' }}>{currentUser.createdAt || '—'}</span>
-                  </div>
-                </div>
+                <AccountSettings />
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
                   <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
@@ -583,14 +570,6 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                       </>
                     )}
                   </button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <span>Email Notifications</span>
-                  <span style={{ fontWeight: 500, color: 'var(--brand-orange)' }}>Enabled</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBlock: '0.5rem', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <span>SMS Booking Alerts</span>
-                  <span style={{ fontWeight: 500, color: 'var(--brand-orange)' }}>Enabled</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBlock: '0.5rem' }}>
                   <span>Default Currency</span>

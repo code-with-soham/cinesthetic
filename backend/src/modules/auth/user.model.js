@@ -30,6 +30,13 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    isActive: { type: Boolean, default: true },
+    lastLogin: Date,
+    emailVerifiedAt: Date,
+    googleOnly: { type: Boolean, default: false },
+    googleId: { type: String, unique: true, sparse: true },
+    refreshToken: { type: String, select: false },
+    tokenVersion: { type: Number, default: 0 },
     savedItemIds: {
       type: [String],
       default: [],
@@ -44,9 +51,13 @@ const userSchema = new mongoose.Schema(
 userSchema.methods.toSafeJSON = function toSafeJSON() {
   return {
     _id: String(this._id),
+    id: String(this._id),
+    isActive: this.isActive,
+    lastLogin: this.lastLogin,
     fullName: this.fullName,
     email: this.email,
     role: this.role,
+    googleOnly: this.googleOnly,
     phone: this.phone || "",
     savedItemIds: this.savedItemIds || [],
     createdAt: this.createdAt,

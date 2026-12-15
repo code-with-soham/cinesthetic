@@ -7,7 +7,7 @@ import { RatingBadge } from './Rating/index.js';
 
 export const HeroCarousel = () => {
   const { movies, startBooking, setViewState, setTrailerModalUrl } = useBooking();
-  const featuredMovies = movies.filter((m) => m.featured);
+  const featuredMovies = movies.filter((m) => m.featured).sort((a,b) => (a.featureOrder || 99) - (b.featureOrder || 99));
   const [currentIndex, setCurrentIndex] = useState(0);
   const prefersReducedMotion = useReducedMotion();
 
@@ -67,7 +67,7 @@ export const HeroCarousel = () => {
             alt={current.title}
             referrerPolicy="no-referrer"
             initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 1.04 }}
-            animate={{ opacity: 0.78, scale: prefersReducedMotion ? 1 : 1.01 }}
+            animate={{ opacity: 0.96, scale: prefersReducedMotion ? 1 : 1.01 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.65, ease: 'easeOut' }}
           />
@@ -95,7 +95,8 @@ export const HeroCarousel = () => {
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem', minWidth: 0 }}>
               <div className="cine-hero-meta">
-                <RatingBadge value={current.rating} maxScale={10} variant="inline" size="md" />
+                {current.rating > 0 ? <RatingBadge value={current.rating} maxScale={10} variant="inline" size="md" />
+                  : <span>{current.originalLanguage || current.language[0]} · {current.certification || current.releaseYear}</span>}
                 {heroGenres && (
                   <>
                     <span style={{ color: 'rgba(255,255,255,0.35)' }} aria-hidden="true">·</span>
@@ -141,27 +142,27 @@ export const HeroCarousel = () => {
                   style={{ minHeight: '44px', fontSize: '0.875rem', paddingInline: '1.35rem' }}
                 >
                   <Ticket size={16} fill="currentColor" />
-                  <span>Book Tickets</span>
+                  <span>{current.scheduled ? 'Book Tickets' : 'Explore film'}</span>
                 </button>
 
-                <button
+                {current.trailerUrl && <button
                   type="button"
-                  onClick={() => setTrailerModalUrl(current.trailerUrl || 'demo')}
+                  onClick={() => setTrailerModalUrl(current.trailerUrl)}
                   className="cine-btn cine-btn-glass"
                   style={{ minHeight: '44px', fontSize: '0.875rem', paddingInline: '1.125rem' }}
                 >
                   <Play size={14} fill="currentColor" style={{ color: 'var(--brand-orange)' }} />
                   <span>Trailer</span>
-                </button>
+                </button>}
 
-                <button
+                {current.scheduled && <button
                   type="button"
                   onClick={() => setViewState({ type: 'movie-detail', movieId: current.id })}
                   className="cine-header-btn--desktop-only cine-btn cine-btn-ghost"
                   style={{ minHeight: '44px', fontSize: '0.875rem', color: '#d4d4d8' }}
                 >
                   Details
-                </button>
+                </button>}
               </div>
 
               {featuredMovies.length > 1 && (

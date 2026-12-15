@@ -392,7 +392,7 @@ describe("releaseSeats", () => {
 
     const result = await releaseSeats(
       "show-1",
-      ["seat-1", "seat-2"]
+      ["seat-1", "seat-2"], "user-1"
     );
 
     expect(result).toEqual({
@@ -420,7 +420,7 @@ describe("releaseSeats", () => {
     ).toHaveBeenCalledWith(
       "show-1",
       ["seat-1", "seat-2"],
-      session
+      session, "user-1"
     );
   });
 

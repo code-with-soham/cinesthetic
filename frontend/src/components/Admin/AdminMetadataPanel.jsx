@@ -544,7 +544,7 @@ export const AdminMetadataPanel = ({ onNotify }) => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Movie title (e.g. Pather Panchali, RRR, Dune: Part Two)..."
+            placeholder="Movie title (e.g. Pather Panchali, RRR, Ramayana)..."
             aria-label="TMDB movie search query"
             className="cine-input"
           />

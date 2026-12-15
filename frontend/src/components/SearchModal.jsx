@@ -31,11 +31,13 @@ export const SearchModal = () => {
 
   if (!isSearchOpen) return null;
 
-  const qLower = query.toLowerCase();
+  const qLower = query.trim().toLowerCase().replace('domestay', 'doomsday');
   const filteredMovies = query.trim()
     ? movies.filter(
         (m) =>
           m.title.toLowerCase().includes(qLower) ||
+          m.cast?.some(person => person.name?.toLowerCase().includes(qLower)) ||
+          m.language?.some(language => language.toLowerCase().includes(qLower)) ||
           (m.genre || []).some((g) => g.toLowerCase().includes(qLower)) ||
           (m.director || '').toLowerCase().includes(qLower)
       )
@@ -50,7 +52,7 @@ export const SearchModal = () => {
       )
     : [];
 
-  const trendingTags = ['Dune: Part Two', 'Coldplay', 'Oppenheimer', 'Hans Zimmer', 'Interstellar', 'IMAX 3D'];
+  const trendingTags = ['Ramayana', 'Avengers: Doomsday', 'Jailer 2', 'Bethlehem Kudumba Unit', 'Arijit Singh', 'Kapil Sharma'];
 
   return (
     <div
@@ -211,7 +213,7 @@ export const SearchModal = () => {
                           className="cine-btn cine-btn-primary"
                           style={{ minHeight: '38px', paddingInline: '0.875rem' }}
                         >
-                          Book Now
+                          {movie.scheduled ? 'Book Now' : 'View details'}
                         </button>
                       </div>
                     ))}
@@ -267,7 +269,7 @@ export const SearchModal = () => {
                             className="cine-btn cine-btn-primary"
                             style={{ minHeight: '38px', paddingInline: '0.875rem' }}
                           >
-                            Get Tickets
+                            {ev.scheduled ? 'Get Tickets' : 'View details'}
                           </button>
                         </div>
                       );
@@ -283,7 +285,7 @@ export const SearchModal = () => {
                     No movies or events matching &ldquo;{query}&rdquo;
                   </p>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Try searching for &ldquo;Dune&rdquo;, &ldquo;Coldplay&rdquo;, &ldquo;Concerts&rdquo;, or &ldquo;IMAX&rdquo;
+                    Try searching for Ramayana, Arijit Singh or Kapil Sharma
                   </p>
                 </div>
               )}

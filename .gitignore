@@ -28,3 +28,5 @@ tmp/
 *.tmp
 .aistudio/
 coverage/
+
+.local-db/

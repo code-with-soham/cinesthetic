@@ -17,10 +17,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-const BARCODE_WEIGHTS = [
-  2, 1, 3, 1, 4, 2, 1, 3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 1, 3, 2,
-  4, 1, 3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 3, 1, 2, 4, 1, 2,
-];
+import QRCode from 'qrcode';
 
 export const StepDigitalTicket = ({ ticket }) => {
   const { setViewState } = useBooking();
@@ -36,7 +33,10 @@ export const StepDigitalTicket = ({ ticket }) => {
   const [copied, setCopied] = useState(false);
   const [isQrFullscreen, setIsQrFullscreen] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
-  const [walletSaved, setWalletSaved] = useState(false);
+  const [qr, setQr] = useState('');
+  useEffect(() => {
+    QRCode.toDataURL(ticket.bookingRef, { width: 320 }).then(setQr);
+  }, [ticket.bookingRef]);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
@@ -51,31 +51,47 @@ export const StepDigitalTicket = ({ ticket }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showDetailModal, isQrFullscreen]);
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2200);
+  const handleShare = async () => {
+    const text = [ticket.title, ticket.venue, ticket.date, ticket.time, ticket.seats.join(', ')].join(' · ');
+    if (navigator.share) {
+      await navigator.share({ text }).catch(() => {});
+    } else {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    }
   };
 
-  const handleAddToWallet = () => {
-    setWalletSaved(true);
-    setTimeout(() => setWalletSaved(false), 3000);
-  };
-
-  const handleDownload = () => {
+  const handleDownload = async () => {
     setDownloading(true);
-    setTimeout(() => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1000;
+      canvas.height = 1140;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#171717';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.fillText('CINESTHETIC · TEST PASS', 500, 100);
+      ctx.fillText(ticket.title, 500, 200, 920);
+      ctx.font = '32px sans-serif';
+      [passHolderName, ticket.venue + ' · ' + ticket.auditoriumOrHall, ticket.date + ' · ' + ticket.time + ' IST', ticket.format,
+        'Seats ' + ticket.seats.join(', '), '₹' + ticket.totalPrice.toFixed(2)].forEach((line, index) =>
+        ctx.fillText(line, 500, 280 + 65 * index, 920));
+      const image = new Image();
+      image.src = qr;
+      await image.decode();
+      ctx.drawImage(image, 340, 655, 320, 320);
+      ctx.fillText(ticket.bookingRef, 500, 1040);
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL();
+      link.download = ticket.bookingRef + '.png';
+      link.click();
+    } finally {
       setDownloading(false);
-      const element = document.createElement('a');
-      const file = new Blob([JSON.stringify(ticket, null, 2)], { type: 'application/json' });
-      const objectUrl = URL.createObjectURL(file);
-      element.href = objectUrl;
-      element.download = `Cinesthetic_Pass_${ticket.bookingRef}.json`;
-      document.body.appendChild(element);
-      element.click();
-      document.body.removeChild(element);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-    }, 600);
+    }
   };
 
   return (
@@ -90,7 +106,7 @@ export const StepDigitalTicket = ({ ticket }) => {
               className="cine-badge cine-badge-emerald"
               style={{ borderRadius: '999px', padding: '0.375rem 0.875rem', fontSize: '11px' }}
             >
-              <span>Confirmed Pass • #{ticket.ticketId}</span>
+              <span>Confirmed Test Pass • #{ticket.bookingRef}</span>
             </motion.div>
 
             <motion.h1
@@ -100,7 +116,7 @@ export const StepDigitalTicket = ({ ticket }) => {
               className="type-page-title"
               style={{ color: '#F8F8F8' }}
             >
-              Your Cinema Pass<span style={{ color: 'var(--brand-orange)' }}>.</span>
+              Your {ticket.type === 'event' ? 'Event' : 'Cinema'} Pass<span style={{ color: 'var(--brand-orange)' }}>.</span>
             </motion.h1>
           </div>
 
@@ -165,8 +181,7 @@ export const StepDigitalTicket = ({ ticket }) => {
                   }}
                 >
                   <span>{ticket.venue}</span>
-                  <span>•</span>
-                  <span>{ticket.city}</span>
+                  {ticket.city && <span>{ticket.city}</span>}
                 </div>
               </div>
             </div>
@@ -183,7 +198,7 @@ export const StepDigitalTicket = ({ ticket }) => {
                 </div>
 
                 <div className="cine-badge cine-badge-emerald" style={{ borderRadius: '999px', color: '#065f46' }}>
-                  Valid Pass
+                  Test Pass
                 </div>
               </div>
 
@@ -214,9 +229,9 @@ export const StepDigitalTicket = ({ ticket }) => {
                   </p>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <span className="type-meta" style={{ fontSize: '10px', color: '#71717a', textTransform: 'uppercase', display: 'block' }}>Gate</span>
+                  <span className="type-meta" style={{ fontSize: '10px', color: '#71717a', textTransform: 'uppercase', display: 'block' }}>Total</span>
                   <p className="type-meta cine-truncate" style={{ fontWeight: 500, fontSize: '0.8125rem', color: 'var(--brand-orange-deep)' }}>
-                    Turnstile 03
+                    ₹{ticket.totalPrice.toFixed(2)}
                   </p>
                 </div>
               </div>
@@ -249,11 +264,7 @@ export const StepDigitalTicket = ({ ticket }) => {
 
               <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
                 <button type="button" onClick={() => setIsQrFullscreen(true)} className="cine-barcode-box">
-                  <div className="cine-barcode-bars">
-                    {BARCODE_WEIGHTS.map((w, idx) => (
-                      <div key={idx} style={{ height: '100%', backgroundColor: '#09090b', minWidth: '1px', flexGrow: w }} />
-                    ))}
-                  </div>
+                  {qr && <img src={qr} width="144" height="144" alt="Booking QR code" />}
                   <div
                     className="type-meta"
                     style={{
@@ -274,7 +285,7 @@ export const StepDigitalTicket = ({ ticket }) => {
                   </div>
                 </button>
                 <span className="type-meta" style={{ fontSize: '10px', color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-                  Scan at Entry Gate Turnstile
+                  Test booking reference
                 </span>
               </div>
             </div>
@@ -308,7 +319,7 @@ export const StepDigitalTicket = ({ ticket }) => {
             <button
               type="button"
               onClick={handleDownload}
-              disabled={downloading}
+              disabled={downloading || !qr}
               className="cine-btn cine-btn-primary cine-btn-primary-glow"
               style={{ width: '100%', minHeight: '48px', fontSize: '0.875rem' }}
             >
@@ -319,12 +330,12 @@ export const StepDigitalTicket = ({ ticket }) => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
               <button
                 type="button"
-                onClick={handleAddToWallet}
+                onClick={() => setViewState({ type: 'profile', activeTab: 'tickets' })}
                 className="cine-btn"
                 style={{ flexDirection: 'column', gap: '4px', minHeight: '56px', backgroundColor: '#111111', border: '1px solid rgba(255,255,255,0.1)', color: '#ffffff' }}
               >
                 <Ticket size={16} style={{ color: 'var(--brand-orange)' }} />
-                <span>{walletSaved ? '✓ Saved' : 'Wallet'}</span>
+                <span>My tickets</span>
               </button>
 
               <button
@@ -415,7 +426,7 @@ export const StepDigitalTicket = ({ ticket }) => {
                 <div style={{ backgroundColor: '#181818', padding: '0.875rem', borderRadius: 'var(--radius-tab)' }}>
                   <span style={{ fontSize: '10px', color: '#a1a1aa', display: 'block', textTransform: 'uppercase' }}>Venue &amp; Auditorium</span>
                   <p style={{ marginTop: '4px', fontFamily: 'var(--font-sans)', fontWeight: 500 }}>
-                    {ticket.venue}, {ticket.city}
+                    {ticket.venue}
                   </p>
                   <p style={{ fontSize: '11px', color: 'var(--brand-orange)', marginTop: '2px' }}>
                     {ticket.auditoriumOrHall} • {ticket.format || 'IMAX 3D Laser'}
@@ -478,7 +489,7 @@ export const StepDigitalTicket = ({ ticket }) => {
               </div>
 
               <div style={{ padding: '1.25rem', backgroundColor: '#ffffff', borderRadius: 'var(--radius-card)', border: '4px solid var(--color-emerald-light)' }}>
-                <QrCode size={180} style={{ color: '#000000' }} />
+                {qr && <img src={qr} width="240" height="240" alt="Booking QR code" />}
               </div>
 
               <p className="type-meta" style={{ fontSize: '12px', color: '#a1a1aa' }}>
@@ -489,21 +500,7 @@ export const StepDigitalTicket = ({ ticket }) => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {walletSaved && (
-          <motion.div
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 50 }}
-            className="cine-admin-toast"
-            style={{ backgroundColor: 'var(--color-emerald)', color: '#000000', bottom: '1.5rem', top: 'auto' }}
-          >
-            <ShieldCheck size={20} />
-            <span>Saved to Wallet</span>
-            <Check size={16} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+
     </div>
   );
 };

@@ -5,8 +5,7 @@ import { Ticket, Heart } from 'lucide-react';
 import { computeCommunitySummary } from '../utils/ratings.js';
 import { RatingBadge } from './Rating/index.js';
 
-const FALLBACK_EVENT_IMAGE =
-  'https://images.unsplash.com/photo-1501281668745-f7f57925c3b4?q=80&w=1000&auto=format&fit=crop';
+
 
 export const EventCard = ({ event, index = 0 }) => {
   const { setViewState, startBooking, savedItemIds, toggleFavorite, getItemReviews } = useBooking();
@@ -35,7 +34,7 @@ export const EventCard = ({ event, index = 0 }) => {
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => {
-            if (imgSrc !== FALLBACK_EVENT_IMAGE) setImgSrc(FALLBACK_EVENT_IMAGE);
+            if (imgSrc !== event.backdrop) setImgSrc(event.backdrop);
           }}
           className="cine-media-poster-img"
           loading="lazy"
@@ -84,10 +83,10 @@ export const EventCard = ({ event, index = 0 }) => {
             style={{ width: '100%', minHeight: '38px', fontSize: '12.5px' }}
           >
             <Ticket size={14} fill="currentColor" />
-            <span>Get Tickets</span>
+            <span>{event.scheduled ? 'Get tickets' : 'View details'}</span>
           </button>
 
-          <button
+          {event.scheduled && <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -97,7 +96,7 @@ export const EventCard = ({ event, index = 0 }) => {
             style={{ width: '100%', minHeight: '34px', fontSize: '12px' }}
           >
             Details
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -118,7 +117,7 @@ export const EventCard = ({ event, index = 0 }) => {
             {event.city}
           </span>
           <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)', flexShrink: 0 }}>
-            ₹{event.startingPrice}
+            {event.scheduled ? '₹' + event.startingPrice : event.fullDate}
           </span>
         </div>
 
@@ -127,9 +126,9 @@ export const EventCard = ({ event, index = 0 }) => {
             type="button"
             onClick={() => startBooking(event, 'event')}
             className="cine-touch-book-link"
-            aria-label={`Get tickets for ${event.title}`}
+            aria-label={`${event.scheduled ? 'Get tickets for' : 'Details for'} ${event.title}`}
           >
-            <span>Get tickets</span>
+            <span>{event.scheduled ? 'Get tickets' : 'View details'}</span>
             <span aria-hidden="true">→</span>
           </button>
         </div>

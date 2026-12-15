@@ -11,7 +11,7 @@ function parseEventDateParts(dateLocation) {
       dateDay: match[1].padStart(2, '0'),
       dateMonth: match[2].toUpperCase(),
       fullDate: str.split('|')[0].trim(),
-      time: str.split('|')[1]?.trim() || '07:30 PM',
+      time: str.split('|')[1]?.trim() || '',
     };
   }
   const parsed = new Date(str);
@@ -20,20 +20,20 @@ function parseEventDateParts(dateLocation) {
       dateDay: String(parsed.getDate()).padStart(2, '0'),
       dateMonth: MONTH_NAMES[parsed.getMonth()] || 'OCT',
       fullDate: parsed.toDateString(),
-      time: '07:30 PM',
+      time: '',
     };
   }
   return {
-    dateDay: '24',
-    dateMonth: 'OCT',
-    fullDate: str || 'Upcoming',
-    time: '07:30 PM',
+    dateDay: '—',
+    dateMonth: 'TBA',
+    fullDate: 'Dates to be announced',
+    time: '',
   };
 }
 
 export function adaptEventToMovie(ev) {
   const id = String(ev._id || ev.id);
-  const runtimeMinutes = ev.runtimeMinutes || ev.duration || 140;
+  const runtimeMinutes = ev.runtimeMinutes || ev.duration || null;
   const languages =
     Array.isArray(ev.languages) && ev.languages.length > 0
       ? ev.languages
@@ -66,16 +66,16 @@ export function adaptEventToMovie(ev) {
         }
       : undefined),
     genre: Array.isArray(ev.genres) && ev.genres.length > 0 ? ev.genres : ['Cinema'],
-    duration: formatRuntimeMinutes(runtimeMinutes) || `${runtimeMinutes}m`,
+    duration: runtimeMinutes ? formatRuntimeMinutes(runtimeMinutes) : '',
     runtimeMinutes,
     language: languages,
-    originalLanguage: ev.originalLanguage,
+    originalLanguage: ev.originalLanguage || ev.language,
     originalTitle: ev.originalTitle,
-    certification: ev.certification || ev.ageRestriction || 'UA',
+    certification: ev.certification || (ev.sourceUrl ? '' : ev.ageRestriction),
     releaseDate: ev.releaseDate || ev.dateLocation || '',
     releaseYear: ev.releaseYear,
     synopsis: ev.description || '',
-    director: ev.director || ev.organizer || 'Director',
+    director: ev.director || '',
     cast: Array.isArray(ev.cast) ? ev.cast : [],
     crew: Array.isArray(ev.crew) ? ev.crew : [],
     videos: Array.isArray(ev.videos) ? ev.videos : [],
@@ -85,11 +85,14 @@ export function adaptEventToMovie(ev) {
     keywords: ev.keywords,
     relatedTmdbIds: ev.relatedTmdbIds,
     metadataSync: ev.metadataSync,
-    formats: Array.isArray(ev.formats) && ev.formats.length > 0 ? ev.formats : ['IMAX 3D', 'Dolby Atmos', '2D'],
+    formats: Array.isArray(ev.formats) && ev.formats.length > 0 ? ev.formats : [],
     featured: Boolean(ev.featured),
     trending: true,
-    comingSoon: Boolean(ev.comingSoon),
-    basePrice: ev.basePrice || 320,
+    sourceUrl: ev.sourceUrl,
+    featureOrder: ev.featureOrder,
+    comingSoon: ev.releaseDate && /^\d{4}-\d{2}-\d{2}$/.test(ev.releaseDate)
+      ? Date.parse(ev.releaseDate + 'T00:00:00+05:30') > Date.now() : Boolean(ev.comingSoon),
+    basePrice: ev.basePrice || null,
     city: ev.city,
     status: ev.status,
   };
@@ -106,15 +109,17 @@ export function adaptEventToLiveEvent(ev) {
     image: ev.posterUrl || ev.image?.[0] || '',
     backdrop: ev.backdropUrl || ev.image?.[0] || ev.posterUrl || '',
     artist: ev.director || ev.organizer || 'Featured Artist',
-    venueName: ev.hostname || ev.dateLocation || 'CINESTHETIC Arena',
+    venueName: ev.hostname || 'Venue to be announced',
     city: ev.city || 'Maharashtra',
     dateDay: dateParts.dateDay,
     dateMonth: dateParts.dateMonth,
     fullDate: dateParts.fullDate,
     time: dateParts.time,
-    startingPrice: Number(ev.basePrice || 1499),
+    startingPrice: null,
+    sourceUrl: ev.sourceUrl,
+    scheduled: false,
     language: ev.language || 'English',
-    ageRestriction: ev.ageRestriction || 'All ages',
+    ageRestriction: ev.sourceUrl ? '' : ev.ageRestriction,
     synopsis: ev.description || '',
     featured: Boolean(ev.featured),
     trending: true,
@@ -128,7 +133,7 @@ export function adaptVenuesAndShows(backendVenues, backendHalls, backendShows) {
   const showsByVenue = new Map();
 
   for (const show of backendShows || []) {
-    if (show.status === 'CANCELLED') continue;
+    if (show.status !== 'SCHEDULED' || !(new Date(show.startTime) > new Date())) continue;
     const hall = hallMap.get(String(show.hallId));
     if (!hall) continue;
     const venueId = String(hall.venueId);
@@ -140,13 +145,14 @@ export function adaptVenuesAndShows(backendVenues, backendHalls, backendShows) {
       eventId: String(show.eventId),
       hallId: String(show.hallId),
       startTime: show.startTime,
+      date: startDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }),
       endTime: show.endTime,
       time: Number.isNaN(startDate.getTime())
         ? '07:30 PM'
-        : startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        : startDate.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', timeStyle: 'short' }),
       format: show.format || '2D',
       language: 'English',
-      price: Number(show.price || 320),
+      price: Number(show.price ?? 320),
       status: 'available',
       auditorium: hall.name,
     });
@@ -162,12 +168,13 @@ export function adaptVenuesAndShows(backendVenues, backendHalls, backendShows) {
       _id: id,
       name: v.name,
       address: v.address,
+      menu: v.menu || [],
       description: v.description,
       distance: v.city,
       city: v.city,
       status: v.status,
-      amenities: ['Dolby Atmos', 'Laser Projection', 'Reserved Seating'],
-      formats: formats.length > 0 ? formats : ['IMAX 3D', 'Dolby Atmos', '2D'],
+      amenities: ['Reserved Seating'],
+      formats: formats.length > 0 ? formats : [],
       showtimes: venueShows,
     };
   });
@@ -187,15 +194,35 @@ export const catalogService = {
     const rawHalls = hallsRes?.data || [];
     const rawShows = showsRes?.data || [];
 
-    const movies = rawEvents
-      .filter((ev) => ev.category === 'movies')
-      .map(adaptEventToMovie);
-
-    const events = rawEvents
-      .filter((ev) => ev.category !== 'movies')
-      .map(adaptEventToLiveEvent);
-
     const venues = adaptVenuesAndShows(rawVenues, rawHalls, rawShows);
+    const activeEvents = rawEvents.filter(e => e.status === 'active');
+    const movies = activeEvents
+      .filter((ev) => ev.category === 'movies')
+      .map(adaptEventToMovie)
+      .map(movie => {
+        const slots = venues.flatMap(v => v.showtimes.filter(s => s.eventId === movie.id));
+        const formats = slots.length ? [...new Set(slots.map(s => s.format))] : movie.formats;
+        return { ...movie, scheduled: slots.length > 0, formats };
+      })
+      .sort((a,b) => Number(b.scheduled) - Number(a.scheduled) || (a.featureOrder || 99) - (b.featureOrder || 99));
+
+    const events = activeEvents
+      .filter((ev) => ev.category !== 'movies')
+      .map(adaptEventToLiveEvent)
+      .map(event => {
+        const slots = venues.flatMap(venue => venue.showtimes
+          .filter(show => show.eventId === event.id)
+          .map(show => ({ venue, show })))
+          .sort((a, b) => new Date(a.show.startTime) - new Date(b.show.startTime));
+        if (!slots.length) return event.sourceUrl ? event : { ...event, fullDate: 'Schedule pending', dateDay: '—', dateMonth: 'TBA', time: 'TBA' };
+        const { venue, show } = slots[0];
+        const date = new Date(show.startTime);
+        const timeZone = 'Asia/Kolkata';
+        return { ...event, scheduled: true, fullDate: show.date, time: show.time, city: venue.city, venueName: venue.name,
+          dateDay: date.toLocaleDateString('en-IN', { timeZone, day: '2-digit' }),
+          dateMonth: date.toLocaleDateString('en-IN', { timeZone, month: 'short' }).toUpperCase(),
+          startingPrice: Math.min(...slots.map(slot => slot.show.price)) };
+      });
 
     return {
       movies,

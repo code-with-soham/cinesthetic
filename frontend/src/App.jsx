@@ -144,12 +144,12 @@ const MainAppContent = () => {
   const filteredEvents = events.filter((e) => {
     if (selectedCategory === 'movies') return false;
     if (selectedCategory === 'all' || selectedCategory === 'events') return true;
-    return e.category === selectedCategory;
+    return e.category === selectedCategory || (selectedCategory === 'experiences' && e.category === 'theatre');
   });
 
   const nowShowingMovies = filteredMovies.filter((m) => !m.comingSoon);
-  const comingSoonMovies = filteredMovies.filter((m) => m.comingSoon);
-  const featuredEvent = events.find((e) => e.featured) || events[0];
+  const comingSoonMovies = filteredMovies.filter((m) => m.comingSoon).sort((a, b) => a.releaseDate.localeCompare(b.releaseDate));
+  const featuredEvent = filteredEvents.find((e) => e.featured) || filteredEvents[0];
   const hasNoFilteredResults =
     !catalogLoading &&
     nowShowingMovies.length === 0 &&
@@ -230,8 +230,8 @@ const MainAppContent = () => {
               <MovieRail
                 id="now-showing-section"
                 sectionNumber="01"
-                title="Now Showing in Cinemas"
-                subtitle="IMAX, Dolby Atmos, and standard screenings near you"
+                title="Recent releases"
+                subtitle="Explore Hindi, Tamil, Telugu, Malayalam, Kannada and Bengali films"
                 items={nowShowingMovies}
                 type="movie"
                 mobileLayout="grid"
@@ -246,8 +246,8 @@ const MainAppContent = () => {
               <MovieRail
                 id="concerts-section"
                 sectionNumber="03"
-                title="Live Concerts & Standup"
-                subtitle="Tours, symphonies, and live comedy passes"
+                title="Live in India"
+                subtitle="Music, stand-up, art and festivals"
                 items={filteredEvents}
                 type="event"
                 mobileLayout="rail"
@@ -259,7 +259,7 @@ const MainAppContent = () => {
                 id="coming-soon-section"
                 sectionNumber="04"
                 title="Coming Soon"
-                subtitle="Pre-book upcoming releases"
+                subtitle="Upcoming releases in India"
                 items={comingSoonMovies}
                 type="movie"
                 mobileLayout="rail"

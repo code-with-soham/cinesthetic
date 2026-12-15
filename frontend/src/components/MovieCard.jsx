@@ -5,17 +5,7 @@ import { Ticket, Heart } from 'lucide-react';
 import { formatCardGenres } from '../utils/responsive.js';
 import { RatingBadge } from './Rating/index.js';
 
-const FALLBACK_POSTERS = {
-  'dune-part-two': 'https://images.unsplash.com/photo-1534447677768-be436bb09401?q=80&w=1000&auto=format&fit=crop',
-  'oppenheimer': 'https://images.unsplash.com/photo-1440404653325-ab127d49abc1?q=80&w=1000&auto=format&fit=crop',
-  'interstellar': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1000&auto=format&fit=crop',
-  'the-dark-knight': 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?q=80&w=1000&auto=format&fit=crop',
-  'the-batman': 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?q=80&w=1000&auto=format&fit=crop',
-  'parasite': 'https://images.unsplash.com/photo-1485846234645-a62644f84728?q=80&w=1000&auto=format&fit=crop',
-  'spider-man-across-the-spider-verse': 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?q=80&w=1000&auto=format&fit=crop',
-  'avatar-the-way-of-water': 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1000&auto=format&fit=crop',
-  'closet': 'https://images.unsplash.com/photo-1509281373149-e957c6296406?q=80&w=1000&auto=format&fit=crop',
-};
+
 
 export const MovieCard = ({ movie, badgeText, index = 0 }) => {
   const { setViewState, startBooking, savedItemIds, toggleFavorite } = useBooking();
@@ -27,9 +17,7 @@ export const MovieCard = ({ movie, badgeText, index = 0 }) => {
   }, [movie.poster]);
 
   const handleImageError = () => {
-    const fallback =
-      FALLBACK_POSTERS[movie.id] ||
-      'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=1000&auto=format&fit=crop';
+    const fallback = movie.backdrop;
     if (imgSrc !== fallback) {
       setImgSrc(fallback);
     }
@@ -109,10 +97,10 @@ export const MovieCard = ({ movie, badgeText, index = 0 }) => {
             style={{ width: '100%', minHeight: '38px', fontSize: '12.5px' }}
           >
             <Ticket size={14} fill="currentColor" />
-            <span>Book Tickets</span>
+            <span>{movie.scheduled ? 'Book tickets' : 'View details'}</span>
           </button>
 
-          <button
+          {movie.scheduled && <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -122,7 +110,7 @@ export const MovieCard = ({ movie, badgeText, index = 0 }) => {
             style={{ width: '100%', minHeight: '34px', fontSize: '12px' }}
           >
             Details
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -145,9 +133,9 @@ export const MovieCard = ({ movie, badgeText, index = 0 }) => {
             type="button"
             onClick={() => startBooking(movie, 'movie')}
             className="cine-touch-book-link"
-            aria-label={`Book tickets for ${movie.title}`}
+            aria-label={`${movie.scheduled ? 'Book tickets for' : 'Details for'} ${movie.title}`}
           >
-            <span>Book tickets</span>
+            <span>{movie.scheduled ? 'Book tickets' : 'View details'}</span>
             <span aria-hidden="true">→</span>
           </button>
         </div>

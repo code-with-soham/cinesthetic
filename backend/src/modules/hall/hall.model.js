@@ -22,6 +22,7 @@ const hallSchema = new mongoose.Schema(
       required: true,
       min: 1,
     },
+    scheduleVersion: { type: Number, default: 0, select: false },
     capacity: {
       type: Number,
       required: true,

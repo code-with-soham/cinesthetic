@@ -15,7 +15,7 @@ import {
   validateHoldRequest,
   validateReleaseRequest,
 } from "./inventory.validation.js";
-import { requireAdmin } from "../../middleware/auth.middleware.js";
+import { authenticate, requireAdmin } from "../../middleware/auth.middleware.js";
 
 const router = express.Router();
 
@@ -44,8 +44,8 @@ router.post(
   generateShowInventoryHandler
 );
 
-router.post("/inventory/hold", validateHoldRequest, holdSeats);
+router.post("/inventory/hold", authenticate, validateHoldRequest, holdSeats);
 
-router.post("/inventory/release", validateReleaseRequest, releaseSeats);
+router.post("/inventory/release", authenticate, validateReleaseRequest, releaseSeats);
 
 export default router;

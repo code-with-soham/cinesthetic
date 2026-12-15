@@ -1,10 +1,20 @@
+import { createHmac } from "node:crypto";
+import { vi } from "vitest";
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import app from "../../src/app.js";
 import { seedDatabaseIfEmpty } from "../../src/seed/seedData.js";
 
+import nodemailer from "nodemailer";
+import { OAuth2Client } from "google-auth-library";
+import { User } from "../../src/modules/auth/user.model.js";
+
+let lastCode;
+const verify = (response, code = lastCode) => api("/api/auth/verify-otp", {
+  method: "POST", body: { challengeId: response.json.data.challengeId, code },
+});
 let mongoServer;
 let httpServer;
 let baseUrl;
@@ -29,9 +39,37 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
   let firstShowId = "";
   let holdSeatIds = [];
   let createdBookingId = "";
+  let gatewayOverride = {};
 
   beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
+
+    for (const key of ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "GOOGLE_CLIENT_ID"]) vi.stubEnv(key, "test");
+    vi.stubEnv("ADMIN_EMAIL", "");
+    vi.spyOn(nodemailer, "createTransport").mockReturnValue({
+      sendMail: async message => { lastCode = message.text.match(/\d{6}/)[0]; },
+    });
+    vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", "webhook-test");
+    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_integration");
+    vi.stubEnv("RAZORPAY_KEY_SECRET", "integration-only");
+    const localFetch = globalThis.fetch;
+    const orders = new Map();
+    vi.stubGlobal("fetch", async (url, options) => {
+      if (url.startsWith("http://127.0.0.1:")) return localFetch(url, options);
+      if (!url.startsWith("https://api.razorpay.com/v1/")) throw new Error("Unexpected remote request");
+      if (url.endsWith("/orders")) {
+        const order = { ...JSON.parse(options.body), id: "order_" + orders.size };
+        orders.set(order.id, order);
+        return Response.json(order);
+      }
+      if (url.endsWith("/refund")) {
+        return Response.json({ id: "rfnd_1", payment_id: url.split("/").at(-2), status: "processed" });
+      }
+      const id = url.split("/").at(-1);
+      const order_id = id.replace("pay_", "order_");
+      return Response.json({ id, order_id, amount: orders.get(order_id)?.amount, status: "captured",
+        captured: true, currency: "INR", method: "upi", ...gatewayOverride });
+    });
+    mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     const uri = mongoServer.getUri();
     await mongoose.connect(uri);
     await seedDatabaseIfEmpty();
@@ -47,6 +85,9 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
   }, 60000);
 
   afterAll(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     if (httpServer) {
       await new Promise((resolve) => httpServer.close(resolve));
     }
@@ -84,14 +125,80 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
         phone: "+91 9876543210",
       },
     });
-    expect(reg.status).toBe(201);
+    expect(reg.status).toBe(202);
+    expect(reg.json.data.token).toBeUndefined();
+    expect(await User.exists({ email: reg.json.data.email })).toBeNull();
+    expect((await verify(reg, lastCode === "123456" ? "333333" : "123456")).status).toBe(400);
+    const verified = await verify(reg);
+    expect((await verify(reg)).status).toBe(400);
     expect(reg.json.success).toBe(true);
-    expect(reg.json.data.user.role).toBe("user");
-    userToken = reg.json.data.token;
+    expect(verified.json.data.user.role).toBe("user");
+    userToken = verified.json.data.token;
 
     const me = await api("/api/auth/me", { token: userToken });
     expect(me.status).toBe(200);
     expect(me.json.data.email).toBe("tester@cinesthetic.test");
+  });
+
+  it("requires a fresh code on login, throttles requests and fails closed without mail", async () => {
+    const signIn = () => api("/api/auth/login", { method: "POST", body: { email: "tester@cinesthetic.test", password: "password123" } });
+    vi.stubEnv("SMTP_PASS", "");
+    expect((await signIn()).status).toBe(503);
+    vi.stubEnv("SMTP_PASS", "test");
+    const challenge = await signIn();
+    expect(challenge.status).toBe(202);
+    expect(challenge.json.data.token).toBeUndefined();
+    expect((await signIn()).status).toBe(429);
+    await mongoose.connection.collection("emailchallenges").updateMany({}, { $set: { expiresAt: new Date(0) } });
+    expect((await verify(challenge)).status).toBe(400);
+  });
+
+  it("limits guesses, renews a code and consumes it exactly once on concurrent submissions", async () => {
+    const register = email => api("/api/auth/register", { method: "POST", body: {
+      email, fullName: "Email Test", password: "testing123",
+    } });
+    const locked = await register("locked@example.org");
+    const wrong = lastCode === "000000" ? "999999" : "000000";
+    for (let i = 0; i < 5; i++) expect((await verify(locked, wrong)).status).toBe(400);
+    expect((await verify(locked)).status).toBe(400);
+    const original = await register("resend@example.org");
+    const originalCode = lastCode;
+    const resend = () => api("/api/auth/resend-otp", { method: "POST", body: {
+      challengeId: original.json.data.challengeId,
+    } });
+    expect((await resend()).status).toBe(429);
+    await mongoose.connection.collection("emailchallenges").updateOne(
+      { challengeId: original.json.data.challengeId }, { $set: { sentAt: new Date(Date.now() - 61000) } }
+    );
+    const renewed = await resend();
+    expect(renewed.status).toBe(202);
+    expect((await verify(original, originalCode)).status).toBe(400);
+    const attempts = await Promise.all([verify(renewed), verify(renewed)]);
+    expect(attempts.map(x => x.status).sort()).toEqual([200, 400]);
+    const account = attempts.find(x => x.status === 200).json.data;
+    const signIn = await api("/api/auth/login", { method: "POST", body: {
+      email: account.user.email, password: "testing123", role: "admin",
+    } });
+    expect(signIn.json.data.otpRequired).toBe(true);
+    expect((await verify(signIn)).json.data.user.role).toBe("user");
+    expect((await api("/api/auth/users/" + account.user.id + "/role", {
+      method: "PATCH", token: adminToken, body: { role: "admin" },
+    })).status).toBe(404);
+  });
+
+  it("verifies Google identity and email code, disallows Google admin login", async () => {
+    const googleLogin = () => api("/api/auth/google", { method: "POST", body: { credential: "test-token" } });
+    const identity = { sub: "subject", email: "google@example.org", email_verified: false };
+    const spy = vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({ getPayload: () => identity });
+    expect((await googleLogin()).status).toBe(403);
+    identity.email_verified = true;
+    const challenge = await googleLogin();
+    expect(spy).toHaveBeenCalledWith({ idToken: "test-token", audience: "test" });
+    expect(challenge.status).toBe(202);
+    expect(challenge.json.data.token).toBeUndefined();
+    expect((await verify(challenge)).json.data.user.role).toBe("user");
+    identity.email = "admin@cinestore.in";
+    expect((await googleLogin()).status).toBe(403);
   });
 
   it("enforces authentication and admin RBAC on protected endpoints", async () => {
@@ -117,11 +224,28 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
   it("loads seeded catalog (events, venues, halls, shows) and executes full seat-hold -> booking -> payment -> cancel flow", async () => {
     const evRes = await api("/api/getEvents?limit=50");
     expect(evRes.status).toBe(200);
-    expect(evRes.json.data.events.length).toBeGreaterThanOrEqual(9);
+    const films = evRes.json.data.events.filter(e => e.category === "movies");
+    expect(films.length).toBeGreaterThanOrEqual(30);
+    expect(films.every(film => film.posterUrl && film.sourceUrl)).toBe(true);
+    // Create local inventory through real admin APIs only inside this isolated database.
+    const post = async (path, body) => {
+      const response = await api("/api/" + path, { method: "POST", token: adminToken, body });
+      expect(response.status, JSON.stringify(response.json)).toBe(201);
+      return response.json.data;
+    };
+    const venue = await post("createVenues", { name: "Test Cinema", city: "Karnataka", address: "MG Road, Bengaluru", description: "Test cinema",
+      menu: [{ id: "food-1", name: "Test snack", price: 290 }] });
+    expect(venue.menu[0].price).toBe(290);
+    const hall = await post("venues/" + venue._id + "/halls", { name: "Screen 1", totalRows: 4, seatsPerRow: 6 });
+    await post("halls/" + hall._id + "/seats/generate", { premiumRows: ["A"] });
+    const slot = await post("shows", { eventId: films.find(e => e.title === "Ramayana")._id, hallId: hall._id,
+      startTime: new Date(Date.now() + 86400000).toISOString(), endTime: new Date(Date.now() + 98100000).toISOString(),
+      price: 350, format: "2D" });
+    await post("shows/" + slot._id + "/inventory/generate", {});
 
     const venueRes = await api("/api/getVenues");
     expect(venueRes.status).toBe(200);
-    expect(venueRes.json.data.length).toBeGreaterThanOrEqual(4);
+    expect(venueRes.json.data.length).toBeGreaterThanOrEqual(1);
 
     const showsRes = await api("/api/shows");
     expect(showsRes.status).toBe(200);
@@ -158,14 +282,27 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     expect(bookingRes.json.success).toBe(true);
     createdBookingId = bookingRes.json.data._id;
 
-    const payRes = await api("/api/payments/process", {
-      method: "POST",
-      token: userToken,
-      body: {
-        bookingId: createdBookingId,
-        method: "upi",
-      },
+
+    expect(bookingRes.json.data.seatIds.sort()).toEqual(holdSeatIds.sort());
+    const order = await api("/api/payments/order", { method: "POST", token: userToken, body: { bookingId: createdBookingId } });
+    expect(order.status, JSON.stringify(order.json)).toBe(200);
+    const { orderId, amount } = order.json.data;
+    expect(amount).toBe(Math.round(bookingRes.json.data.totalAmount * 100));
+    const id = orderId.replace("order_", "pay_");
+    const verify = (signature) => api("/api/payments/process", {
+      method: "POST", token: userToken,
+      body: { bookingId: createdBookingId, razorpay_payment_id: id, razorpay_order_id: orderId, razorpay_signature: signature },
     });
+    expect((await verify("0".repeat(64))).status).toBe(400);
+    const signature = createHmac("sha256", "integration-only").update(orderId + "|" + id).digest("hex");
+    gatewayOverride = { amount: amount + 1 };
+    expect((await verify(signature)).status).toBe(400);
+    gatewayOverride = { status: "authorized", captured: false };
+    expect((await verify(signature)).status).toBe(409);
+    gatewayOverride = {};
+    const [payRes, retry] = await Promise.all([verify(signature), verify(signature)]);
+    expect(retry.status, JSON.stringify(retry.json)).toBe(200);
+    expect(retry.json.data.payment._id).toBe(payRes.json.data.payment._id);
     expect(payRes.status).toBe(200);
     expect(payRes.json.success).toBe(true);
     expect(payRes.json.data.booking.status).toBe("confirmed");
@@ -180,6 +317,96 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     });
     expect(cancelRes.status).toBe(200);
     expect(cancelRes.json.data.status).toBe("cancelled");
+    expect((await api("/api/payments/my", { token: userToken })).json.data[0].status).toBe("refunded");
+    const after = await api("/api/shows/" + firstShowId + "/seats");
+    expect(after.json.data.filter(s => holdSeatIds.includes(s.seatId._id)).every(s => s.status === "AVAILABLE")).toBe(true);
+  });
+
+  it("makes competing holds exclusive and rolls back a partial hold", async () => {
+    const [first, second] = holdSeatIds;
+    const reserve = (token, seatIds, action = "hold") => api("/api/inventory/" + action, {
+      method: "POST", token, body: { showId: firstShowId, seatIds },
+    });
+    expect((await reserve(null, [first])).status).toBe(401);
+    const attempts = await Promise.all([reserve(userToken, [first]), reserve(adminToken, [first])]);
+    expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+    const [owner, other] = attempts[0].status === 200 ? [userToken, adminToken] : [adminToken, userToken];
+    expect((await reserve(other, [second, first])).status).toBe(409);
+    expect((await reserve(other, [first], "release")).status).toBe(409);
+    const show = (await api("/api/shows/" + firstShowId)).json.data;
+    const book = (seatIds, token = other, eventId = show.eventId) => api("/api/bookings", {
+      method: "POST", token, body: { eventId, showId: firstShowId, seatIds },
+    });
+    expect((await book([first])).status).toBe(409);
+    expect((await book([], owner)).status).toBe(400);
+    expect((await book([first], owner, new mongoose.Types.ObjectId())).status).toBe(409);
+    expect((await reserve(other, [second])).status).toBe(200);
+    expect((await reserve(other, [second], "release")).status).toBe(200);
+    expect((await reserve(owner, [first], "release")).status).toBe(200);
+  });
+
+  it("verifies raw webhooks and refunds late captures without releasing another customer's seats", async () => {
+    const { eventId } = (await api("/api/shows/" + firstShowId)).json.data;
+    const body = { eventId, showId: firstShowId, seatIds: holdSeatIds };
+    const hold = token => api("/api/inventory/hold", { method: "POST", token, body });
+    expect((await hold(userToken)).status).toBe(200);
+    const invalid = await api("/api/bookings", {
+      method: "POST", token: userToken, body: { ...body, foodAddons: [{ id: "unknown", quantity: 1 }] },
+    });
+    expect(invalid.status).toBe(400);
+    const booking = (await api("/api/bookings", {
+      method: "POST", token: userToken, body: { ...body, foodAddons: [{ id: "food-1", quantity: 1, price: 0 }] },
+    })).json.data;
+    expect(booking.foodAddons[0].price).toBe(290);
+    const create = () => api("/api/payments/order", {
+      method: "POST", token: userToken, body: { bookingId: booking._id },
+    });
+    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_live_rejected");
+    const unavailable = await api("/api/payments/config", { token: userToken });
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.json.message).toContain("Razorpay test keys");
+    expect((await create()).status).toBe(503);
+    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_integration");
+    const { orderId } = (await create()).json.data;
+    expect((await create()).json.data.orderId).toBe(orderId);
+    const cancelled = await api("/api/bookings/" + booking._id + "/cancel", { method: "PATCH", token: userToken });
+    expect(cancelled.status).toBe(200);
+    expect((await hold(adminToken)).status).toBe(200);
+    const entity = { order_id: orderId, id: orderId.replace("order_", "pay_") };
+    const raw = JSON.stringify({ event: "payment.captured", payload: { payment: { entity } } }, null, 2);
+    const notify = secret => fetch(baseUrl + "/api/payments/webhook", {
+      method: "POST", body: raw, headers: {
+        "Content-Type": "application/json",
+        "X-Razorpay-Signature": createHmac("sha256", secret).update(raw).digest("hex"),
+      },
+    });
+    expect((await notify("wrong")).status).toBe(400);
+    expect((await notify("webhook-test")).status).toBe(200);
+    expect((await notify("webhook-test")).status).toBe(200);
+    const payments = (await api("/api/payments/my", { token: userToken })).json.data;
+    const matches = payments.filter(p => p.bookingId === booking._id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].status).toBe("refunded");
+    expect((await api("/api/inventory/release", { method: "POST", token: adminToken, body })).status).toBe(200);
+  });
+
+  it("supports profile edits, refresh rotation, and password invalidation", async () => {
+    const register = await api("/api/auth/register", { method: "POST", body: {
+      fullName: "Profile Test", email: "profile@example.org", password: "originalpassword", role: "admin",
+    } });
+    const { token, tokens } = (await verify(register)).json.data;
+    const profile = await api("/api/auth/profile", { method: "PUT", token, body: { fullName: "New Name", role: "admin" } });
+    expect(profile.json.data).toMatchObject({ fullName: "New Name", role: "user" });
+    const refresh = refreshToken => api("/api/auth/refresh", { method: "POST", body: { refreshToken } });
+    const rotated = await refresh(tokens.refreshToken);
+    expect(rotated.status).toBe(200);
+    expect((await refresh(tokens.refreshToken)).status).toBe(401);
+    const changed = await api("/api/auth/password/change", { method: "POST", token, body: {
+      currentPassword: "originalpassword", newPassword: "differentpassword", confirmPassword: "differentpassword",
+    } });
+    expect(changed.status).toBe(200);
+    expect((await api("/api/auth/me", { token })).status).toBe(401);
+    expect((await refresh(rotated.json.data.refreshToken)).status).toBe(401);
   });
 
   it("supports admin CRUD lifecycle for Venue -> Hall -> Seats -> Show -> Inventory", async () => {
@@ -212,8 +439,21 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     expect(seatsGen.status).toBe(201);
     expect(seatsGen.json.data.length).toBe(24);
 
-    const evRes = await api("/api/getEvents?limit=5");
-    const eventId = evRes.json.data.events[0]._id;
+    const eventResponse = await api("/api/createEvents", {
+      method: "POST", token: adminToken, body: {
+        title: "Evening concert", category: "concerts", dateLocation: "Schedule pending",
+        city: "Karnataka", duration: 120, language: "Hindi, English", organizer: "Test",
+        hostname: "Test host", description: "Live music", posterUrl: "https://example.org/poster",
+      },
+    });
+    expect(eventResponse.status).toBe(201);
+    const eventId = eventResponse.json.data._id;
+    const updated = await api("/api/updateEvents/" + eventId, {
+      method: "PUT", token: adminToken, body: { title: "Evening jazz" },
+    });
+    expect(updated.status).toBe(200);
+    const list = await api("/api/getEvents?limit=50");
+    expect(list.json.data.events.some(e => e.title === "Evening jazz")).toBe(true);
 
     const showCreate = await api("/api/shows", {
       method: "POST",
@@ -221,8 +461,8 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
       body: {
         eventId,
         hallId,
-        startTime: "2026-12-28T18:00:00.000Z",
-        endTime: "2026-12-28T20:30:00.000Z",
+        startTime: new Date(Date.now() + 86400000).toISOString(),
+        endTime: new Date(Date.now() + 93600000).toISOString(),
         price: 500,
         format: "IMAX 3D",
       },
@@ -236,6 +476,11 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     });
     expect(invGen.status).toBe(201);
     expect(invGen.json.data.length).toBe(24);
+    const remove = path => api(path, { method: "DELETE", token: adminToken });
+    expect((await remove("/api/deleteVenues/" + venueId)).status).toBe(409);
+    expect((await remove("/api/deleteEvents/" + eventId)).status).toBe(409);
+    expect((await remove("/api/shows/" + showId)).status).toBe(200);
+    expect((await remove("/api/deleteEvents/" + eventId)).status).toBe(200);
   });
 
   it("persists community reviews and helpful votes", async () => {

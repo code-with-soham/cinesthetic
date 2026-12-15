@@ -1,4 +1,5 @@
 import { Venue } from "../models/venue.js";
+import Hall from "../../hall/hall.model.js";
 export class venueRepository {
   // venue crud
   async createVenue(venueData) {
@@ -15,10 +16,13 @@ export class venueRepository {
     return await Venue.findByIdAndUpdate(
       id,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).lean();
   }
   async deleteVenue(id) {
+    if (await Hall.exists({ venueId: id })) {
+      throw Object.assign(new Error("A venue with halls cannot be deleted."), { statusCode: 409 });
+    }
     return await Venue.findByIdAndDelete(id).lean();
   }
 }

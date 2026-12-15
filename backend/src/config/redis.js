@@ -117,7 +117,7 @@ class InMemoryRedisFallback {
   }
 }
 
-const redisUrl = process.env.REDIS_URL?.trim();
+const redisUrl = process.env.NODE_ENV === "test" ? "" : process.env.REDIS_URL?.trim();
 
 let redisInstance;
 let fallbackMode = false;
@@ -142,6 +142,12 @@ if (redisUrl) {
   redisInstance = new InMemoryRedisFallback();
 }
 
-export const redis = redisInstance;
+export let redis = redisInstance;
+export function useLocalCache() {
+  if (fallbackMode) return;
+  redis.disconnect();
+  redis = new InMemoryRedisFallback();
+  fallbackMode = true;
+}
 export const isRedisConfigured = () => Boolean(redisUrl);
 export const isRedisFallback = () => fallbackMode;

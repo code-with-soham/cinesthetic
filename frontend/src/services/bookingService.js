@@ -30,10 +30,22 @@ export const bookingService = {
     return res.data;
   },
 
-  async processPayment(bookingId, method) {
+  async checkGateway() {
+    await apiRequest('/api/payments/config');
+  },
+
+  async createOrder(bookingId) {
+    return (await apiRequest('/api/payments/order', { method: 'POST', body: { bookingId } })).data;
+  },
+
+  async syncPayment(bookingId) {
+    return (await apiRequest('/api/payments/sync', { method: 'POST', body: { bookingId } })).data;
+  },
+
+  async processPayment(bookingId, proof) {
     const res = await apiRequest('/api/payments/process', {
       method: 'POST',
-      body: { bookingId, method },
+      body: { bookingId, ...proof },
     });
     return res.data;
   },

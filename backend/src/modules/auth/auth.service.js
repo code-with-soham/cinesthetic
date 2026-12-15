@@ -1,6 +1,8 @@
+import { authError as makeAuthError, sendCode, consumeCode, verifyGoogle } from "./verification.js";
+import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { User } from "./user.model.js";
-import { signAuthToken, revokeAuthToken } from "../../middleware/auth.middleware.js";
+import { signAuthToken } from "../../middleware/auth.middleware.js";
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -18,10 +20,9 @@ export function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(derived, original);
 }
 
-function makeAuthError(message, statusCode) {
-  const err = new Error(message);
-  err.statusCode = statusCode;
-  return err;
+async function passwordMatches(password, hash) {
+  if (typeof password !== "string") return false;
+  return hash?.startsWith("$2") ? bcrypt.compare(password, hash) : verifyPassword(password, hash);
 }
 
 export async function registerUser({ fullName, email, password, phone = "" }) {
@@ -34,8 +35,8 @@ export async function registerUser({ fullName, email, password, phone = "" }) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw makeAuthError("Please provide a valid email address", 400);
   }
-  if (String(password).length < 6) {
-    throw makeAuthError("Password must be at least 6 characters", 400);
+  if (typeof password !== "string" || password.length < 8 || trimmedName.length < 2) {
+    throw makeAuthError("Name must have 2+ characters and password at least 8", 400);
   }
 
   const existing = await User.findOne({ email: normalizedEmail });
@@ -43,41 +44,65 @@ export async function registerUser({ fullName, email, password, phone = "" }) {
     throw makeAuthError("An account with this email already exists", 409);
   }
 
-  const user = await User.create({
-    fullName: trimmedName,
-    email: normalizedEmail,
-    passwordHash: hashPassword(password),
-    role: "user", // Public registration always assigns 'user' role
-    phone: String(phone || "").trim(),
+  if (trimmedName.length > 100 || (phone && (typeof phone !== "string" || !/^\+?[\d -]{10,18}$/.test(phone.trim())))) {
+    throw makeAuthError("Check your name and phone number.", 400);
+  }
+  return sendCode(normalizedEmail, {
+    fullName: trimmedName, passwordHash: hashPassword(password), phone: String(phone || "").trim(),
   });
-
-  const token = signAuthToken(user);
-  return {
-    user: user.toSafeJSON(),
-    token,
-  };
 }
 
-export async function loginUser({ email, password }) {
+export async function loginUser({ email, password, expectedRole }) {
   const normalizedEmail = String(email || "").trim().toLowerCase();
   if (!normalizedEmail || !password) {
     throw makeAuthError("Email and password are required", 400);
   }
 
   const user = await User.findOne({ email: normalizedEmail });
-  if (!user || !verifyPassword(password, user.passwordHash)) {
+  if (!user || !await passwordMatches(password, user.passwordHash)) {
     throw makeAuthError("Invalid email or password", 401);
   }
 
-  const token = signAuthToken(user);
-  return {
-    user: user.toSafeJSON(),
-    token,
-  };
+  if (!user.isActive) throw makeAuthError("Account is inactive", 403);
+  if (expectedRole && expectedRole !== user.role) throw makeAuthError("Select the correct account tab.", 403);
+  if (user.role === "admin") return createSession(user);
+  return sendCode(user.email, { userId: user.id, version: user.tokenVersion });
 }
 
-export function logoutUser(token) {
-  revokeAuthToken(token);
+export async function googleLogin({ credential }) {
+  const { email, googleId, fullName } = await verifyGoogle(credential);
+  const user = await User.findOne({ email });
+  if (user && (!user.isActive || user.role !== "user" || (user.googleId && user.googleId !== googleId))) {
+    throw makeAuthError("Google sign-in is unavailable for this account.", 403);
+  }
+  return sendCode(email, user ? { userId: user.id, version: user.tokenVersion, googleId }
+    : { fullName, googleId, passwordHash: hashPassword(crypto.randomBytes(48).toString("hex")) });
+}
+
+export async function verifyOtp(input) {
+  const { userId, version, email, fullName, passwordHash, phone, googleId } = await consumeCode(input);
+  let user;
+  try {
+    if (userId) {
+      user = await User.findOne({ _id: userId, email, isActive: true, role: "user" });
+      if (!user || user.tokenVersion !== version || (googleId && user.googleId && user.googleId !== googleId)) {
+        throw makeAuthError("Account changed. Sign in again.", 403);
+      }
+      if (googleId) user.googleId = googleId;
+      user.emailVerifiedAt = new Date();
+      await user.save();
+    } else {
+      user = await User.create({ email, fullName, phone, passwordHash, googleId, googleOnly: Boolean(googleId), role: "user", emailVerifiedAt: new Date() });
+    }
+  } catch (err) {
+    if (err.code === 11000) throw makeAuthError("Account already registered. Please sign in.", 409);
+    throw err;
+  }
+  return createSession(user);
+}
+
+export async function logoutUser(userId) {
+  if (userId) await User.updateOne({ _id: userId }, { $unset: { refreshToken: 1 }, $inc: { tokenVersion: 1 } });
   return { revoked: true };
 }
 
@@ -114,17 +139,69 @@ export async function listAllUsers() {
   return users.map((u) => u.toSafeJSON());
 }
 
-export async function updateUserRole(userId, role) {
-  if (!["user", "admin"].includes(role)) {
-    throw makeAuthError("Role must be 'user' or 'admin'", 400);
+
+function digest(value) {
+  return crypto.createHash("sha256").update("verified-session:" + value).digest("hex");
+}
+
+async function createSession(user, previousHash) {
+  const refreshToken = crypto.randomBytes(48).toString("hex");
+  const filter = { _id: user._id, role: user.role, tokenVersion: user.tokenVersion, isActive: { $ne: false } };
+  if (previousHash) filter.refreshToken = previousHash;
+  const updated = await User.findOneAndUpdate(filter, {
+    $set: { refreshToken: digest(refreshToken), lastLogin: new Date() },
+  }, { returnDocument: "after" });
+  if (!updated) throw makeAuthError("Session expired", 401);
+  const accessToken = signAuthToken(updated);
+  return { user: updated.toSafeJSON(), token: accessToken, tokens: { accessToken, refreshToken } };
+}
+
+export async function refreshSession(token) {
+  if (typeof token !== "string" || !token) throw makeAuthError("Refresh token required", 400);
+  const refreshToken = digest(token);
+  const user = await User.findOne({ refreshToken, lastLogin: { $gt: new Date(Date.now() - 7 * 86400000) } });
+  if (!user) throw makeAuthError("Invalid or expired refresh token", 401);
+  return (await createSession(user, refreshToken)).tokens;
+}
+
+export async function updateProfile(id, { fullName, phone }) {
+  const user = await User.findById(id);
+  if (fullName !== undefined) {
+    if (typeof fullName !== "string" || fullName.trim().length < 2 || fullName.length > 100) {
+      throw makeAuthError("Enter a name between 2 and 100 characters", 400);
+    }
+    user.fullName = fullName.trim();
   }
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { $set: { role } },
-    { new: true }
-  );
-  if (!user) {
-    throw makeAuthError("User not found", 404);
+  if (phone !== undefined) {
+    if (typeof phone !== "string" || (phone && !/^\+?[\d -]{10,18}$/.test(phone))) throw makeAuthError("Invalid phone number", 400);
+    user.phone = phone.trim();
   }
+  await user.save();
   return user.toSafeJSON();
+}
+
+export async function changePassword(id, { currentPassword, newPassword, confirmPassword }) {
+  if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword !== confirmPassword) {
+    throw makeAuthError("Passwords must match and have at least 8 characters", 400);
+  }
+  const user = await User.findById(id);
+  if (!await passwordMatches(currentPassword, user.passwordHash)) throw makeAuthError("Incorrect password", 401);
+  user.passwordHash = hashPassword(newPassword);
+  user.tokenVersion += 1;
+  user.refreshToken = undefined;
+  await user.save();
+}
+
+// Optional bootstrap for an existing database. Never promote an existing customer by email.
+export async function ensureAdmin() {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email && !password) return;
+  if (!email || !password || password.length < 8) {
+    throw new Error("Configure ADMIN_EMAIL and ADMIN_PASSWORD (at least 8 characters) together");
+  }
+  const existing = await User.findOne({ email });
+  if (existing?.role === "admin") return;
+  if (existing) throw new Error("ADMIN_EMAIL belongs to an existing customer");
+  await User.create({ email, fullName: "System Administrator", role: "admin", passwordHash: hashPassword(password) });
 }

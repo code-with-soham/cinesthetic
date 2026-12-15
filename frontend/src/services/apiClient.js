@@ -1,5 +1,8 @@
 const AUTH_TOKEN_KEY = 'cinesthetic_auth_token';
 
+const REFRESH_TOKEN_KEY = 'cinesthetic_refresh';
+let refreshing = null;
+
 const RAW_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
 export class ApiError extends Error {
@@ -20,12 +23,15 @@ export function getAuthToken() {
   }
 }
 
-export function setAuthToken(token) {
+export function setAuthToken(token, refreshToken) {
   try {
     if (token) {
       window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+      if (refreshToken) window.sessionStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+      else window.sessionStorage.removeItem(REFRESH_TOKEN_KEY);
     } else {
       window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      window.sessionStorage.removeItem(REFRESH_TOKEN_KEY);
     }
   } catch {
     // Ignore storage quota errors
@@ -79,6 +85,21 @@ export async function apiRequest(path, options = {}) {
     payload = await response.json();
   } catch {
     payload = null;
+  }
+
+  if (response.status === 401 && authToken && !options.retried &&
+      !['/api/auth/login', '/api/auth/password/change', '/api/auth/logout'].includes(path)) {
+    let refreshToken;
+    try { refreshToken = window.sessionStorage.getItem(REFRESH_TOKEN_KEY); } catch {}
+    if (refreshToken && getAuthToken() === authToken) {
+      refreshing ??= apiRequest('/api/auth/refresh', {
+        method: 'POST', token: null, body: { refreshToken },
+      }).then(({ data }) => {
+        if (getAuthToken() === authToken) setAuthToken(data.accessToken, data.refreshToken);
+      }).finally(() => { refreshing = null; });
+      await refreshing;
+      if (getAuthToken()) return apiRequest(path, { ...options, token: getAuthToken(), retried: true });
+    }
   }
 
   if (!response.ok) {

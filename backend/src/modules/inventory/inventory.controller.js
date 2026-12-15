@@ -92,7 +92,10 @@ export async function holdSeats(req, res, next) {
   try {
     const { showId, seatIds } = req.body;
 
-    const result = await inventoryService.holdSeats(showId, seatIds);
+    if (!await Show.exists({ _id: showId, status: "SCHEDULED", startTime: { $gt: new Date() } })) {
+      return res.status(409).json({ success: false, message: "This show is no longer available" });
+    }
+    const result = await inventoryService.holdSeats(showId, seatIds, req.user.id);
 
     res.status(200).json({
       success: true,
@@ -108,7 +111,7 @@ export async function releaseSeats(req, res, next) {
   try {
     const { showId, seatIds } = req.body;
 
-    const result = await inventoryService.releaseSeats(showId, seatIds);
+    const result = await inventoryService.releaseSeats(showId, seatIds, req.user.id);
 
     res.status(200).json({
       success: true,

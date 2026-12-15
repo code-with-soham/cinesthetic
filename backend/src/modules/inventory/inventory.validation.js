@@ -14,7 +14,7 @@ export function validateShowId(req, res, next) {
 }
 
 export function validateHoldRequest(req, res, next) {
-  const { showId, seatIds} = req.body;
+  const { showId, seatIds} = req.body ?? {};
 
   if (!showId) {
     return res.status(400).json({
@@ -37,6 +37,9 @@ export function validateHoldRequest(req, res, next) {
     });
   }
 
+  if (new Set(seatIds).size !== seatIds.length) {
+    return res.status(400).json({ success: false, message: "Duplicate seat IDs are not allowed" });
+  }
   const invalidSeatId = seatIds.some(
     (seatId) => !mongoose.Types.ObjectId.isValid(seatId)
   );
@@ -52,7 +55,7 @@ export function validateHoldRequest(req, res, next) {
 }
 
 export function validateReleaseRequest(req, res, next) {
-  const { showId, seatIds } = req.body;
+  const { showId, seatIds } = req.body ?? {};
 
   if (!showId) {
     return res.status(400).json({
@@ -75,6 +78,9 @@ export function validateReleaseRequest(req, res, next) {
     });
   }
 
+  if (new Set(seatIds).size !== seatIds.length) {
+    return res.status(400).json({ success: false, message: "Duplicate seat IDs are not allowed" });
+  }
   const invalidSeatId = seatIds.some(
     (seatId) => !mongoose.Types.ObjectId.isValid(seatId)
   );

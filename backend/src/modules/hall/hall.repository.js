@@ -21,7 +21,7 @@ export class HallRepository {
     return Hall.findByIdAndUpdate(
       id,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).lean();
   }
 }

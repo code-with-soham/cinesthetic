@@ -90,6 +90,8 @@ export class EventResponseDto {
       "metadataSync",
       "relatedTmdbIds",
       "featured",
+      "featureOrder",
+      "sourceUrl",
       "comingSoon",
       "basePrice",
       "venueNames",

@@ -54,42 +54,14 @@ export const AuthProvider = ({ children }) => {
     setIsAuthModalOpen(false);
   };
 
-  const login = async (email, password, expectedRole) => {
-    try {
-      const { user } = await authService.login(email, password);
-      if (expectedRole === 'admin' && user.role !== 'admin') {
-        await authService.logout();
-        return {
-          success: false,
-          message: 'This account does not have administrator privileges.',
-        };
-      }
-      setCurrentUser(user);
+  const authenticate = async (action, body) => {
+    const result = await authService.authenticate(action, body);
+    if (result.user) {
+      setCurrentUser(result.user);
       setIsAuthModalOpen(false);
-      if (user.role === 'admin') {
-        await refreshUsers();
-      }
-      return { success: true, user };
-    } catch (err) {
-      return {
-        success: false,
-        message: err?.message || 'Invalid credentials. Please try again.',
-      };
+      if (result.user.role === 'admin') await refreshUsers();
     }
-  };
-
-  const register = async (fullName, email, password, phone) => {
-    try {
-      const { user } = await authService.register({ fullName, email, password, phone });
-      setCurrentUser(user);
-      setIsAuthModalOpen(false);
-      return { success: true, user };
-    } catch (err) {
-      return {
-        success: false,
-        message: err?.message || 'Registration failed.',
-      };
-    }
+    return result;
   };
 
   const logout = async () => {
@@ -116,8 +88,7 @@ export const AuthProvider = ({ children }) => {
         authModalMode,
         openAuthModal,
         closeAuthModal,
-        login,
-        register,
+        authenticate,
         logout,
         allUsers,
         refreshUsers,

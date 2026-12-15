@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
-  const apiTarget = env.VITE_API_BASE_URL || 'http://localhost:5000';
+  const apiTarget = env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://localhost:5000';
 
   return {
     plugins: [react()],
@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
+            'qr-vendor': ['qrcode'],
             'react-vendor': ['react', 'react-dom'],
             'motion-vendor': ['motion'],
             'icons-vendor': ['lucide-react'],
