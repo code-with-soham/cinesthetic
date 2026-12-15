@@ -9,7 +9,7 @@ const backendDir = path.resolve(__dirname, "../..");
 const rootDir = path.resolve(backendDir, "..");
 
 const reloadableKeys = ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
-  "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "GOOGLE_CLIENT_ID"]
+  "OTP_FROM", "RESEND_API_KEY", "BREVO_API_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "GOOGLE_CLIENT_ID"]
   .filter(key => process.env[key] === undefined);
 
 // Load backend/.env first, then workspace root .env if present (without overriding explicit env vars)

@@ -9,6 +9,7 @@ import inventoryRoutes from "./modules/inventory/inventory.routes.js";
 import hallRoutes from "./modules/hall/hall.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import bookingRoutes from "./modules/booking/booking.routes.js";
+import { hasTestKeys } from "./modules/payment/razorpay.js";
 import { webhook } from "./modules/payment/payment.service.js";
 import paymentRoutes from "./modules/payment/payment.routes.js";
 import reviewRoutes from "./modules/review/review.routes.js";
@@ -96,6 +97,7 @@ app.get("/api/health", (_req, res) => {
     dbConnected: mongoose.connection.readyState === 1,
     redisConfigured: isRedisConfigured(),
     redisMode: isRedisFallback() ? "in-memory-fallback" : "redis",
+    razorpayTestConfigured: hasTestKeys(),
     tmdbConfigured: metadataProvider.isConfigured(),
     timestamp: new Date().toISOString(),
   });

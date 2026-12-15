@@ -152,6 +152,12 @@ Open Vercel in an incognito window. Check these items.
 
 [Render Free](https://render.com/docs/free) sleeps after 15 minutes without incoming traffic and blocks outgoing ports 25, 465 and 587. The Gmail app-password instructions for local development therefore will not work on this tier.
 
+For Render Free, choose one HTTPS mail provider. In the backend service's Environment tab, set `OTP_FROM` to the verified sender's plain email address, then set either `RESEND_API_KEY` ([Resend](https://resend.com/docs/api-reference/emails/send-email)) or `BREVO_API_KEY` ([Brevo](https://developers.brevo.com/reference/sendtransacemail)). Leave the other key blank. Use the same settings in the ignored backend/.env for local testing. Never put these secrets in the frontend. The HTTPS provider takes priority over SMTP. A partial HTTPS configuration disables sending.
+
+For Google sign-in, set `GOOGLE_CLIENT_ID` on the backend and add `https://cinesthetic.vercel.app` as a JavaScript origin on that Google web client. Customers must still verify their email code after Google sign-in. The fixed admin signs in by password.
+
+The public `/api/auth/config` response indicates whether email settings are present and supplies the public Google client ID. The `/api/health` field `razorpayTestConfigured` indicates that a test key ID and secret are present. These flags do not test delivery or authenticate the keys. Verify an actual signup and a test checkout before opening bookings.
+
 For an SMTP provider that supports STARTTLS on port 2525, enter the following values on Render and check a real code arrives. [Mailgun](https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-smtp) documents this option. Check provider region, sender verification and sandbox recipient restrictions. Another option is a paid Render instance that supports your SMTP provider's port.
 
 | Render variable | Value |

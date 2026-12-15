@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, createHmac } from "node:crypto";
 import mongoose from "mongoose";
-import nodemailer from "nodemailer";
+import { deliverCode, emailReady } from "./mail.js";
 import { OAuth2Client } from "google-auth-library";
 
 const google = new OAuth2Client();
@@ -26,8 +26,7 @@ function digest(id, code) {
 }
 
 export function authConfig() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, GOOGLE_CLIENT_ID } = process.env;
-  return { emailReady: Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS), googleClientId: GOOGLE_CLIENT_ID?.trim() || "" };
+  return { emailReady: emailReady(), googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "" };
 }
 
 export async function verifyGoogle(credential) {
@@ -46,7 +45,7 @@ export async function verifyGoogle(credential) {
 }
 
 export async function sendCode(email, pending) {
-  if (!authConfig().emailReady) throw authError("Email verification is unavailable. Configure SMTP in backend/.env.", 503);
+  if (!authConfig().emailReady) throw authError("Email verification is currently unavailable. Please try again later.", 503);
   // Only simple mailboxes can be recipients. Reject address lists and header characters.
   if (email.length > 254 || !/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) throw authError("Enter a valid email address.", 400);
   const challengeId = randomBytes(24).toString("hex");
@@ -61,18 +60,8 @@ export async function sendCode(email, pending) {
     if (err.code === 11000) throw authError("Wait one minute before requesting another code.", 429);
     throw err;
   }
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_PORT } = process.env;
-  const port = Number(SMTP_PORT || 587);
   try {
-    const mailer = nodemailer.createTransport({
-      host: SMTP_HOST, port, secure: port === 465, requireTLS: true,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
-      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
-    });
-    await mailer.sendMail({
-      from: SMTP_FROM || SMTP_USER, to: { address: email }, subject: "Your CINESTHETIC verification code",
-      text: "Your CINESTHETIC code is " + code + ". It expires in five minutes. Never share it with anyone. Ignore this email if you did not request it.",
-    });
+    await deliverCode(email, code);
   } catch {
     await Challenge.deleteOne({ challengeId });
     throw authError("We could not deliver your code. Check the email address and mail configuration.", 503);

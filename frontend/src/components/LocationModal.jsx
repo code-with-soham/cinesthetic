@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useBooking } from '../context/BookingContext.jsx';
 import { MapPin, X, Navigation, Search, Check } from 'lucide-react';
+import { detectState } from '../utils/location.js';
 import { CITIES } from '../data/mockData.js';
 
 export const LocationModal = () => {
@@ -8,8 +9,14 @@ export const LocationModal = () => {
   const [searchCity, setSearchCity] = useState('');
   const [isDetecting, setIsDetecting] = useState(false);
 
+  const [error, setError] = useState('');
+  const request = useRef(0);
+
   useEffect(() => {
     if (!isLocationOpen) return;
+    setError('');
+    setSearchCity('');
+    setIsDetecting(false);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKey = (e) => {
@@ -17,6 +24,7 @@ export const LocationModal = () => {
     };
     window.addEventListener('keydown', handleKey);
     return () => {
+      request.current++;
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', handleKey);
     };
@@ -34,13 +42,20 @@ export const LocationModal = () => {
   const popularStates = filteredCities.filter((c) => c.popular);
   const otherStates = filteredCities.filter((c) => !c.popular);
 
-  const handleDetectLocation = () => {
+  const handleDetectLocation = async () => {
+    const id = ++request.current;
+    setError('');
     setIsDetecting(true);
-    setTimeout(() => {
-      setSelectedCity('Maharashtra');
-      setIsDetecting(false);
+    try {
+      const state = await detectState();
+      if (id !== request.current) return;
+      setSelectedCity(state);
       setIsLocationOpen(false);
-    }, 600);
+    } catch (err) {
+      if (id === request.current) setError(err.message);
+    } finally {
+      if (id === request.current) setIsDetecting(false);
+    }
   };
 
   return (
@@ -96,6 +111,9 @@ export const LocationModal = () => {
           <span>{isDetecting ? 'Detecting your state in India...' : 'Auto-Detect Current State in India'}</span>
         </button>
 
+        <p role="status" style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: -8 }}>
+          {error || 'Your coordinates stay on this device. Only the selected state is saved.'}
+        </p>
         <div style={{ position: 'relative' }}>
           <Search
             size={16}
@@ -105,7 +123,7 @@ export const LocationModal = () => {
             type="text"
             value={searchCity}
             onChange={(e) => setSearchCity(e.target.value)}
-            placeholder="Search state or city (e.g. Maharashtra, Mumbai)..."
+            placeholder="Search state or city (e.g. West Bengal, Kolkata)..."
             className="cine-input"
             style={{ paddingLeft: '2.5rem', minHeight: '44px' }}
           />
@@ -135,6 +153,7 @@ export const LocationModal = () => {
                     key={city.name}
                     type="button"
                     onClick={() => {
+                      request.current++;
                       setSelectedCity(city.name);
                       setIsLocationOpen(false);
                     }}
@@ -181,6 +200,7 @@ export const LocationModal = () => {
                     key={city.name}
                     type="button"
                     onClick={() => {
+                      request.current++;
                       setSelectedCity(city.name);
                       setIsLocationOpen(false);
                     }}

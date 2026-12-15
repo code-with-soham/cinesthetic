@@ -1,3 +1,5 @@
+import { readState, rememberState } from '../utils/location.js';
+import { DEFAULT_STATE } from '../data/mockData.js';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { catalogService, adaptEventToMovie } from '../services/catalogService.js';
 import { loadCheckout, openCheckout } from '../services/razorpay.js';
@@ -48,7 +50,8 @@ export const BookingProvider = ({ children }) => {
 
   const [viewState, setViewState] = useState({ type: 'home' });
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [selectedCity, setSelectedCity] = useState('Maharashtra');
+  const [selectedCity, setSelectedCity] = useState(readState);
+  useEffect(() => rememberState(selectedCity), [selectedCity]);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isLocationOpen, setIsLocationOpen] = useState(false);
@@ -212,7 +215,7 @@ export const BookingProvider = ({ children }) => {
       title: (payload.title || 'Untitled Movie').toUpperCase(),
       category: 'movies',
       dateLocation: payload.releaseDate || new Date().toISOString().split('T')[0],
-      city: selectedCity || 'Maharashtra',
+      city: selectedCity || DEFAULT_STATE,
       duration: runtime,
       runtimeMinutes: runtime,
       language: languages[0],
@@ -300,7 +303,7 @@ export const BookingProvider = ({ children }) => {
       title: cleanTitle.toUpperCase(),
       category: 'movies',
       dateLocation: releaseDate,
-      city: selectedCity || 'Maharashtra',
+      city: selectedCity || DEFAULT_STATE,
       duration: runtime,
       runtimeMinutes: runtime,
       language: langs[0],

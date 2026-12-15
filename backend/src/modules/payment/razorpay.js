@@ -4,12 +4,16 @@ export function paymentError(message, statusCode = 409) {
   return Object.assign(new Error(message), { statusCode, expose: true });
 }
 
-export function testKey() {
+export function hasTestKeys() {
   const key = process.env.RAZORPAY_KEY_ID?.trim();
-  if (!/^rzp_test_[a-zA-Z0-9]+$/.test(key || "") || !process.env.RAZORPAY_KEY_SECRET?.trim()) {
+  return /^rzp_test_[a-zA-Z0-9]+$/.test(key || "") && Boolean(process.env.RAZORPAY_KEY_SECRET?.trim());
+}
+
+export function testKey() {
+  if (!hasTestKeys()) {
     throw paymentError("Razorpay test keys are missing. Configure the backend before checkout.", 503);
   }
-  return key;
+  return process.env.RAZORPAY_KEY_ID.trim();
 }
 
 export function checkSignature(message, signature, secret) {

@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useBooking } from '../../context/BookingContext.jsx';
 import { bookingService } from '../../services/bookingService.js';
 import { adminService } from '../../services/adminService.js';
-import { CITIES } from '../../data/mockData.js';
+import { CITIES, DEFAULT_STATE } from '../../data/mockData.js';
 import {
   Building2,
   Armchair,
@@ -60,7 +60,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
 
   const [newVenue, setNewVenue] = useState({
     name: '',
-    city: 'Maharashtra',
+    city: DEFAULT_STATE,
     address: '',
     description: '',
   });
@@ -78,7 +78,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
     description: '',
     duration: 150,
     language: 'Hindi, English',
-    city: 'Maharashtra',
+    city: DEFAULT_STATE,
     organizer: '',
     hostname: 'Venue to be announced',
     posterUrl: '',
@@ -199,7 +199,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
       await Promise.all([refreshData(), refreshCatalog()]);
       setNewHall(prev => ({ ...prev, venueId: created._id }));
       setShowAddVenueModal(false);
-      setNewVenue({ name: '', city: 'Maharashtra', address: '', description: '' });
+      setNewVenue({ name: '', city: DEFAULT_STATE, address: '', description: '' });
       showNotify('success', `Venue "${created?.name || newVenue.name}" created in MongoDB!`);
     } catch (err) {
       showNotify('error', err?.message || 'Failed to create venue.');
@@ -316,7 +316,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
         description: '',
         duration: 150,
         language: 'Hindi, English',
-        city: 'Maharashtra',
+        city: DEFAULT_STATE,
         organizer: '',
         hostname: 'Venue to be announced',
         posterUrl: '',

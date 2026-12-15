@@ -1,3 +1,4 @@
+import { DEFAULT_STATE } from '../data/mockData.js';
 import { apiRequest } from './apiClient.js';
 import { formatRuntimeMinutes } from '../utils/metadata.js';
 
@@ -110,7 +111,7 @@ export function adaptEventToLiveEvent(ev) {
     backdrop: ev.backdropUrl || ev.image?.[0] || ev.posterUrl || '',
     artist: ev.director || ev.organizer || 'Featured Artist',
     venueName: ev.hostname || 'Venue to be announced',
-    city: ev.city || 'Maharashtra',
+    city: ev.city || DEFAULT_STATE,
     dateDay: dateParts.dateDay,
     dateMonth: dateParts.dateMonth,
     fullDate: dateParts.fullDate,

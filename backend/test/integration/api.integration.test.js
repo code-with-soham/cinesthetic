@@ -44,7 +44,7 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
   beforeAll(async () => {
 
     for (const key of ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "GOOGLE_CLIENT_ID"]) vi.stubEnv(key, "test");
-    vi.stubEnv("ADMIN_EMAIL", "");
+    for (const key of ["ADMIN_EMAIL", "RESEND_API_KEY", "BREVO_API_KEY", "OTP_FROM"]) vi.stubEnv(key, "");
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: async message => { lastCode = message.text.match(/\d{6}/)[0]; },
     });
@@ -104,6 +104,8 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     expect(status).toBe(200);
     expect(json.status).toBe("ok");
     expect(json.dbConnected).toBe(true);
+    expect(json.razorpayTestConfigured).toBe(true);
+    expect(JSON.stringify(json)).not.toContain("rzp_test_");
   });
 
   it("authenticates seeded admin & registers a new customer account", async () => {
