@@ -32,7 +32,7 @@ function priceAddons(addons, menu = []) {
   });
 }
 
-export async function createBooking(userId, payload) {
+export async function createBooking(userId, payload, group = null) {
   const { eventId, showId, seatIds, foodAddons = [], promoCode = "" } = payload;
   if (![eventId, showId].every(mongoose.isObjectIdOrHexString)) fail("Valid event and show IDs are required");
   if (!Array.isArray(seatIds) || !seatIds.length || new Set(seatIds).size !== seatIds.length ||
@@ -41,7 +41,7 @@ export async function createBooking(userId, payload) {
   const rate = PROMO_RATES[promo] || 0;
   if (promo && !rate) fail("Invalid promotional code");
 
-  return mongoose.connection.transaction(async (session) => {
+  const write = async (session) => {
     const now = new Date();
     const show = await Show.findOne({ _id: showId, eventId, status: "SCHEDULED", startTime: { $gt: now } }).session(session);
     if (!show) fail("Select an upcoming show for this event", 409);
@@ -71,7 +71,7 @@ export async function createBooking(userId, payload) {
     const labels = records.map(({ seatId }) => seatId.rowLabel + seatId.seatNumber);
     const timeZone = "Asia/Kolkata";
     const booking = new Booking({
-      userId, showId, eventId, seatIds: records.map(r => r.seatId._id), seatLabels: labels,
+      groupId: group?.id, userId, showId, eventId, seatIds: records.map(r => r.seatId._id), seatLabels: labels,
       holdUntil: new Date(Math.min(show.startTime, ...records.map(r => r.holdUntil))),
       bookingRef: "CINE-" + crypto.randomBytes(8).toString("hex").toUpperCase(),
       itemType: event.category === "movies" ? "movie" : "event",
@@ -89,11 +89,12 @@ export async function createBooking(userId, payload) {
       bookingId: booking._id, inventoryId: r._id, seatId: r.seatId._id, label: labels[index],
     })), { session });
     return booking.toObject();
-  });
+  };
+  return group ? write(group.session) : mongoose.connection.transaction(write);
 }
 
 async function expirePending(filter) {
-  await Booking.updateMany({ ...filter, status: "pending", holdUntil: { $lte: new Date() } },
+  await Booking.updateMany({ ...filter, groupId: null, status: "pending", holdUntil: { $lte: new Date() } },
     { $set: { status: "cancelled" } });
 }
 
@@ -118,9 +119,14 @@ export async function getBookingById(bookingId, requester) {
 export async function cancelBooking(bookingId, requester) {
   const original = await getBookingById(bookingId, requester);
   if (original.status === "cancelled") return original;
+  if (original.groupId && original.status === "pending") {
+    const { cancelGroup } = await import("../group/settlement.js");
+    await cancelGroup(original.groupId);
+    return getBookingById(bookingId, requester);
+  }
   const paid = original.status === "confirmed";
   // Keep external requests outside the retriable transaction. Retries use the same refund key.
-  const payment = paid && await Payment.findOne({ bookingId });
+  const payment = paid && await Payment.findOne({ bookingId, status: "success" });
   if (paid && !payment) fail("Payment record missing. Contact support.", 409);
   const refund = paid && await refundPayment(payment);
   const result = await mongoose.connection.transaction(async (session) => {

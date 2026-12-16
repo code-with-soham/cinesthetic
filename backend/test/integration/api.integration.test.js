@@ -463,6 +463,111 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     expect((await api("/api/inventory/release", { method: "POST", token: adminToken, body })).status).toBe(200);
   });
 
+  it('runs bounded admin races without touching published inventory',async()=>{
+    const path='/api/admin/simulations';
+    const body={seat:'B7',count:20,mode:'single'};
+    const seats=()=>api('/api/shows/'+firstShowId+'/seats');
+    const before=await seats();
+    expect((await api(path,{method:'POST',body,token:userToken})).status).toBe(403);
+    expect((await api(path,{method:'POST',body:{...body,count:101},token:adminToken})).status).toBe(400);
+    for(const mode of ['single','overlap','separate']){
+      const token=adminToken;
+      const job=await api(path,{method:'POST',token,body:{...body,mode,count:mode==='single'?100:2}});
+      expect(job.status).toBe(202);
+      let data=job.json.data;
+      for(let i=0;i<100 && data.state==='running';i++){
+        await new Promise(resolve=>setTimeout(resolve,30));
+        data=(await api(path+'/'+data.id,{token})).json.data;
+      }
+      expect(data.verified).toBe(true);
+      expect(data.results.filter(s=>s==='held')).toHaveLength(mode==='separate'?2:1);
+    }
+    expect((await seats()).json.data).toEqual(before.json.data);
+  },15000);
+
+  async function groupSetup(){
+    const {signAuthToken}=await import('../../src/middleware/auth.middleware.js');
+    const guest=signAuthToken(await User.create({email: new mongoose.Types.ObjectId()+'@group.test',
+      fullName:'Guest User',passwordHash:'unused',emailVerifiedAt:new Date()}));
+    const eventId=(await api('/api/shows/'+firstShowId)).json.data.eventId;
+    const create=await api('/api/groups',{token:userToken,method:'POST',body:{eventId}});
+    expect(create.status,JSON.stringify(create.json)).toBe(201);
+    const path='/api/groups/'+create.json.data.code;
+    const request=(token,op='',body={})=>api(path+op,op?{token,body,method:'POST'}:{token});
+    expect((await request(guest)).json.data.members).toBeUndefined();
+    expect((await request(guest,'/vote')).status).toBe(403);
+    expect((await request(guest,'/join')).status).toBe(200);
+    expect((await request(guest,'/lock')).status).toBe(403);
+    const vote={budget:400,showId:firstShowId};
+    await request(userToken,'/vote',vote);
+    await request(guest,'/vote',{...vote,budget:10});
+    expect((await request(userToken,'/suggest')).json.data).toBeNull();
+    await request(guest,'/vote',vote);
+    const room=(await request(userToken)).json.data;
+    const block=(await request(userToken,'/suggest')).json.data;
+    expect(block.amount).toBe(354.5);
+    const chosen={seats:block.seats.map(s=>s.id),amount:block.amount,revision:room.revision,showId:firstShowId};
+    expect((await request(userToken,'/lock',{...chosen,amount:1})).status).toBe(409);
+    const locked=await request(userToken,'/lock',chosen);
+    expect(locked.status,JSON.stringify(locked.json)).toBe(200);
+    expect(locked.json.data.stage).toBe('checkout');
+    async function proof(token){
+      const bookingId=(await request(token)).json.data.bookingId;
+      const order=await api('/api/payments/order',{token,body:{bookingId},method:'POST'});
+      const {orderId}=order.json.data;
+      const id=orderId.replace('order_','pay_');
+      const signature=createHmac('sha256','integration-only').update(orderId+'|'+id).digest('hex');
+      return ()=>api('/api/payments/process',{token,method:'POST',body:{bookingId,
+        razorpay_payment_id:id,razorpay_order_id:orderId,razorpay_signature:signature}});
+    }
+    return {guest,request,hostPay:await proof(userToken),guestPay:await proof(guest),chosen,code:room.code};
+  }
+
+  it('waits for both verified shares, issues individual tickets and tolerates replay',async()=>{
+    const {request,hostPay,guestPay,guest}=await groupSetup();
+    const first=await hostPay();
+    expect(first.status,JSON.stringify(first.json)).toBe(200);
+    expect(first.json.data.booking.status).toBe('pending');
+    expect((await hostPay()).json.data.booking.status).toBe('pending');
+    expect((await guestPay()).json.data.booking.status).toBe('confirmed');
+    expect((await request(userToken)).json.data.bookingStatus).toBe('confirmed');
+    expect((await request(guest)).json.data.bookingStatus).toBe('confirmed');
+  });
+
+  it('cancels every group share from a pending ticket and releases the complete block',async()=>{
+    const {request,hostPay,guest,chosen}=await groupSetup();
+    const {bookingId}= (await request(guest)).json.data;
+    const wrong=await api('/api/payments/order',{token:userToken,method:'POST',body:{bookingId}});
+    expect(wrong.status).toBe(403);
+    await hostPay();
+    const cancel=await api('/api/bookings/'+bookingId+'/cancel',{token:guest,method:'PATCH'});
+    expect(cancel.json.data.status).toBe('cancelled');
+    expect((await request(userToken)).json.data.paymentStatus).toBe('refunded');
+    const seats=(await api('/api/shows/'+firstShowId+'/seats')).json.data;
+    expect(seats.filter(s=>chosen.seats.includes(s.seatId._id)&&s.status==='AVAILABLE')).toHaveLength(2);
+  });
+
+  it('commits simultaneous share callbacks once',async()=>{
+    const {request,hostPay,guestPay}=await groupSetup();
+    const responses=await Promise.all([hostPay(),guestPay(),hostPay()]);
+    expect(responses.map(r=>r.status)).toEqual([200,200,200]);
+    expect((await request(userToken)).json.data.stage).toBe('confirmed');
+  });
+
+  it('expires the entire group, releases seats and refunds paid and late shares',async()=>{
+    const {request,hostPay,guestPay,chosen,code,guest}=await groupSetup();
+    await hostPay();
+    const {Room}=await import('../../src/modules/group/room.js');
+    await Room.updateOne({code},{deadline:new Date(0)});
+    const {maintainGroups}=await import('../../src/modules/group/maintenance.js');
+    await maintainGroups();
+    expect((await request(userToken)).json.data.paymentStatus).toBe('refunded');
+    expect((await guestPay()).status).toBe(409);
+    expect((await request(guest)).json.data.paymentStatus).toBe('refunded');
+    const seats=(await api('/api/shows/'+firstShowId+'/seats')).json.data;
+    expect(seats.filter(s=>chosen.seats.includes(s.seatId._id)&&s.status==='AVAILABLE')).toHaveLength(2);
+  });
+
   it("restores verified browser sessions for seven days, rotates cookies and revokes on logout", async () => {
     const email = "remember@example.org";
     const signup = await api("/api/auth/register", { method: "POST", body: {

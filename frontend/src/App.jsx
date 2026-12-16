@@ -21,11 +21,14 @@ import { StepDateVenue } from './components/BookingFlow/StepDateVenue.jsx';
 import { StepSeatSelection } from './components/BookingFlow/StepSeatSelection.jsx';
 import { StepCheckout } from './components/BookingFlow/StepCheckout.jsx';
 import { StepDigitalTicket } from './components/BookingFlow/StepDigitalTicket.jsx';
-import { ProfileView } from './components/ProfileView.jsx';
+const ProfileView = lazy(() => import('./components/ProfileView.jsx').then(mod => ({default:mod.ProfileView})));
 import { CinematicIntro } from './components/CinematicIntro.jsx';
 import { MobileBottomNav } from './components/MobileBottomNav.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { RefreshCw, AlertCircle } from 'lucide-react';
+
+const GroupBooking = lazy(()=>import('./components/GroupBooking.jsx').then(m=>({default:m.GroupBooking})));
+import './styles/groups.css';
 
 const AdminPortal = lazy(() =>
   import('./components/Admin/AdminPortal.jsx').then((mod) => ({ default: mod.AdminPortal }))
@@ -72,6 +75,9 @@ const MainAppContent = () => {
     } else if (viewState.type === 'ticket-success') {
       nextTitle = 'Digital Cinema Pass | CINESTHETIC';
       shouldIndex = false;
+    } else if (viewState.type === 'group') {
+      nextTitle='Watch together | CINESTHETIC';
+      shouldIndex=false;
     } else if (viewState.type === 'profile') {
       nextTitle = 'My Account & Tickets | CINESTHETIC';
       shouldIndex = false;
@@ -353,7 +359,8 @@ const MainAppContent = () => {
 
         {viewState.type === 'ticket-success' && <StepDigitalTicket ticket={viewState.ticket} />}
 
-        {viewState.type === 'profile' && <ProfileView initialTab={viewState.activeTab} />}
+        {viewState.type === 'group' && <Suspense fallback={<div className="cine-container">Opening group…</div>}><GroupBooking code={viewState.code}/></Suspense>}
+        {viewState.type === 'profile' && <Suspense fallback={<div className="cine-container party-page">Opening tickets…</div>}><ProfileView initialTab={viewState.activeTab} /></Suspense>}
 
         {viewState.type === 'admin' && (
           <Suspense

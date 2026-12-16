@@ -14,7 +14,7 @@ export async function processPaymentHandler(req, res) {
     return res.status(200).json({
       success: true,
       data: result,
-      message: "Payment processed and booking confirmed",
+      message: result.booking.status === "pending" ? "Share received. Waiting for the group." : "Payment processed and booking confirmed",
     });
   } catch (error) {
     return handlePaymentError(res, error);

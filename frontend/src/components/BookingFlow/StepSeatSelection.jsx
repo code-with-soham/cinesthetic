@@ -5,6 +5,9 @@ import { bookingService } from '../../services/bookingService.js';
 import { ArrowRight, Maximize2, ZoomIn, Loader2, AlertCircle } from 'lucide-react';
 import { computeSeatMapScale } from '../../utils/responsive.js';
 
+import { seatAlternatives } from '../../utils/recovery.js';
+import { WandSparkles } from 'lucide-react';
+
 const NATURAL_ROW_WIDTH = 620;
 
 
@@ -34,6 +37,14 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
   const [inventorySeats, setInventorySeats] = useState(null);
   const [seatsLoading, setSeatsLoading] = useState(false);
   const [holdLoading, setHoldLoading] = useState(false);
+  const selection = useRef(selectedSeats);
+  selection.current = selectedSeats;
+  const [lost, setLost] = useState([]);
+  const recoveryPanel = useRef(null);
+  const generation = useRef(0);
+  useEffect(() => {
+    if (lost.length) recoveryPanel.current?.scrollIntoView({behavior:'smooth',block:'center'});
+  }, [lost]);
   const [seatError, setSeatError] = useState(null);
 
   useEffect(() => {
@@ -64,18 +75,23 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     setSeatsLoading(true);
     setSeatError(null);
 
+    setLost([]);
     const refresh = async () => {
+      const epoch = ++generation.current;
       try {
         const records = await bookingService.getShowSeats(showId);
-        if (cancelled || activeRequest.current) return;
+        if (cancelled || activeRequest.current || epoch !== generation.current) return;
         setInventorySeats(records);
         setSeatError(records.length ? null : 'No seats have been published for this show.');
-        setSelectedSeats(prev => prev.filter(s => records.some(r => r.seatId._id === s._id && r.status === 'AVAILABLE')));
-      } catch (err) {
-        if (!cancelled && !activeRequest.current) {
-          setSeatError(err.message);
-          setInventorySeats(null);
+        const original = selection.current;
+        if (original.some(s=>!records.some(r=>r.seatId._id===s._id && r.status==='AVAILABLE'))) {
+          setLost(original);
           setSelectedSeats([]);
+        }
+      } catch (err) {
+        if (!cancelled && !activeRequest.current && epoch === generation.current) {
+          setSeatError(err.message);
+          // Preserve the selection on connectivity failures. The server rechecks it at checkout.
         }
       } finally {
         if (!cancelled) setSeatsLoading(false);
@@ -146,11 +162,12 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
     return [];
   }, [inventorySeats, selectedShowtime]);
 
+  const options = useMemo(()=>seatAlternatives(seatTiers,lost),[seatTiers,lost]);
   const totalSeatPrice = selectedSeats.reduce((sum, s) => sum + s.price, 0);
 
-  const handleProceed = async () => {
+  const handleProceed = async (requested = selectedSeats) => {
     setSeatError(null);
-    const dbSeatIds = selectedSeats
+    const dbSeatIds = requested
       .map((s) => s._id)
       .filter((id) => id && /^[a-f0-9]{24}$/i.test(String(id)));
 
@@ -162,6 +179,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
       }
 
       if (activeRequest.current) return;
+      generation.current++;
       activeRequest.current = dbSeatIds;
       setHoldLoading(true);
       try {
@@ -171,12 +189,20 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
           await bookingService.releaseSeats(showId, dbSeatIds).catch(() => {});
           return;
         }
-        setSelectedSeats(selectedSeats);
+        setSelectedSeats(requested);
         setHoldUntil(hold.holdUntil);
       } catch (err) {
+        if (activeRequest.current !== dbSeatIds) return;
+        if (err.status === 409 && !err.message.includes('show is no longer')) {
+          setSelectedSeats([]);
+          setInventorySeats(null);
+          setLost(requested);
+          try {
+            const latest = await bookingService.getShowSeats(showId);
+            if (activeRequest.current === dbSeatIds) setInventorySeats(latest);
+          } catch (error) { setSeatError(error.message); }
+        } else setSeatError(err.message);
         activeRequest.current = null;
-        setSeatError(err?.message || 'Selected seats could not be held. Please pick another seat.');
-        setHoldLoading(false);
         return;
       } finally {
         setHoldLoading(false);
@@ -240,6 +266,21 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
         </div>
       </div>
 
+      {lost.length>0 && <section ref={recoveryPanel} className="party-box recovery" aria-live="polite">
+        <div className="party-line"><span className="party-label"><WandSparkles size={16}/> Smart seat recovery</span>
+          <button className="party-link" disabled={holdLoading} onClick={()=>setLost([])}>Choose manually</button></div>
+        <h3>Let’s keep {lost.length===1?'you close':'everyone together'}</h3>
+        <p>{lost.map(s=>s.id).join(', ')} changed before checkout. These alternatives stay within your original seat budget.</p>
+        <div className="recovery-grid">
+          {options.map(({block,total,reason})=><button key={block[0].id} className="party-choice" disabled={holdLoading}
+            onClick={()=>handleProceed(block)}>
+            <span>{reason} · {block[0].tier}</span>
+            <strong>{block.map(s=>s.id).join(' · ')}</strong>
+            <b>Hold for ₹{total} <ArrowRight size={14}/></b>
+          </button>)}
+        </div>
+        {!options.length && <p>{!inventorySeats?'Checking availability…':'No adjacent match right now. Pick seats on the map or try another show.'}</p>}
+      </section>}
       {seatError && (
         <div role="alert" className="cine-alert cine-alert-error">
           <AlertCircle size={16} style={{ flexShrink: 0 }} />
@@ -354,7 +395,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
                               <button
                                 type="button"
                                 disabled={isReserved || holdLoading}
-                                onClick={() => toggleSeatSelection(seat)}
+                                onClick={() => {setLost([]);toggleSeatSelection(seat)}}
                                 aria-pressed={isSelected}
                                 aria-label={`Seat ${seat.id}, ${seat.tier}, ₹${seat.price}${
                                   isReserved ? ', Reserved' : isSelected ? ', Selected' : ''
@@ -408,7 +449,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
 
             <button
               type="button"
-              onClick={handleProceed}
+              onClick={()=>handleProceed()}
               disabled={holdLoading}
               className="cine-btn cine-btn-primary cine-btn-primary-glow"
               style={{ minHeight: '46px', paddingInline: '1.5rem', fontSize: '0.875rem' }}

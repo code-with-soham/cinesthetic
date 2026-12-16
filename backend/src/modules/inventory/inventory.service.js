@@ -77,7 +77,7 @@ export async function getShowSeats(showId) {
     });
 }
 
-export async function holdSeats(showId, seatIds, userId) {
+export async function holdSeats(showId, seatIds, userId, simulationStore) {
   if (!seatIds || seatIds.length === 0) {
     throw new Error("At least one seat is required");
   }
@@ -88,7 +88,7 @@ export async function holdSeats(showId, seatIds, userId) {
     throw new Error("Duplicate seat IDs are not allowed");
   }
 
-  if (typeof showInventoryRepository.releaseExpiredHolds === "function") {
+  if (!simulationStore && typeof showInventoryRepository.releaseExpiredHolds === "function") {
     await showInventoryRepository.releaseExpiredHolds(showId);
   }
 
@@ -104,7 +104,8 @@ export async function holdSeats(showId, seatIds, userId) {
       uniqueSeatIds,
       holdUntil,
       session,
-      userId
+      userId,
+      ...(simulationStore ? [simulationStore] : [])
     );
 
     if (result.modifiedCount !== uniqueSeatIds.length) {

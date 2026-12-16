@@ -7,6 +7,8 @@ import { seedDatabaseIfEmpty } from "./seed/seedData.js";
 
 const PORT = Number(process.env.PORT || 5000);
 
+import { startGroupMaintenance } from './modules/group/maintenance.js';
+
 async function startServer() {
   await connectDatabase();
 
@@ -27,6 +29,7 @@ async function startServer() {
   }
 
   await ensureAdmin();
+  startGroupMaintenance();
   app.listen(PORT, process.env.HOST, () => {
     process.send?.("ready");
     console.log(`CINESTHETIC backend server running on port ${PORT}`);

@@ -26,9 +26,9 @@ export async function createMany(inventoryData) {
   return ShowInventory.insertMany(inventoryData);
 }
 
-export async function holdSeats(showId, seatIds, holdUntil, session, userId) {
+export async function holdSeats(showId, seatIds, holdUntil, session, userId, store = ShowInventory) {
   const options = session ? { session } : {};
-  return ShowInventory.updateMany(
+  return store.updateMany(
     {
       showId,
       seatId: { $in: seatIds },

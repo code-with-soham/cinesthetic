@@ -1,3 +1,4 @@
+import { settleShare } from "../group/settlement.js";
 import mongoose from "mongoose";
 import { Payment } from "./payment.model.js";
 import { Booking } from "../booking/booking.model.js";
@@ -20,6 +21,7 @@ export async function createOrder(requester, bookingId) {
   if (booking.status !== "pending" || !booking.holdUntil || booking.holdUntil <= new Date()) {
     throw paymentError("Seat hold expired. Select seats again.");
   }
+  if (booking.groupId && await Payment.exists({ bookingId, status: 'success' })) throw paymentError('Your share is already paid.');
   const amount = Math.round(booking.totalAmount * 100);
   let orderId = booking.razorpayOrderId;
   if (!orderId) {
@@ -29,7 +31,7 @@ export async function createOrder(requester, bookingId) {
     }
     // Only the winning order is exposed if two checkout requests race.
     await Booking.updateOne({ _id: bookingId, status: "pending", razorpayOrderId: null },
-      { $set: { razorpayOrderId: order.id } });
+      { $set: { razorpayOrderId: order.id, ...(booking.groupId && {groupCheckAt:new Date(Date.now()+45000)}) } });
     const current = await Booking.findOne({ _id: bookingId, status: "pending", holdUntil: { $gt: new Date() } });
     if (!current) throw paymentError("This checkout has expired");
     orderId = current.razorpayOrderId;
@@ -55,6 +57,12 @@ async function settle(original, id) {
   }
   if (remote.status !== "captured" || !remote.captured || remote.amount_refunded > 0) {
     throw paymentError("Payment is not captured. Check payment status before retrying.");
+  }
+  if (original.groupId) {
+    const share = await settleShare(original, remote);
+    if (share.payment.status !== "success") throw paymentError("Group checkout closed. A refund was requested.");
+    if (share.booking.status === "confirmed") await cacheInvalidationService.invalidateEventCache(original.eventId);
+    return share;
   }
   const result = await mongoose.connection.transaction(async (session) => {
     const booking = await Booking.findById(original._id).session(session);

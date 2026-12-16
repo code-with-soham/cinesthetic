@@ -25,6 +25,8 @@ import { computeCommunitySummary } from '../utils/ratings.js';
 import { bookingService } from '../services/bookingService.js';
 import { AccountSettings } from './AccountSettings.jsx';
 
+import { GroupList } from './GroupLinks.jsx';
+
 export const ProfileView = ({ initialTab = 'tickets' }) => {
   const { myTickets, savedItemIds, movies, events, setViewState, getItemReviews, refreshMyBookings, cancelUserBooking } = useBooking();
   const { currentUser, isAuthenticated, isAdmin, logout, openAuthModal, authLoading, authError, retrySession } = useAuth();
@@ -241,6 +243,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
         {/* Tab 1: My Digital Tickets */}
         {activeTab === 'tickets' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {isAuthenticated && currentUser?.role==='user' && <GroupList key={currentUser.id}/>}
             {!isAuthenticated && myTickets.length === 0 ? (
               <div className="cine-empty-box" style={{ paddingBlock: '3.5rem' }}>
                 <Ticket size={48} style={{ color: 'var(--text-muted)', opacity: 0.5 }} />
@@ -366,7 +369,7 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
-                          {!isCancelled && (
+                          {!isCancelled && !(tkt.groupId && tkt.status==='pending') && (
                             <button
                               type="button"
                               onClick={(e) => handleCancelTicket(e, tkt)}

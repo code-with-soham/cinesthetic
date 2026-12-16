@@ -27,6 +27,9 @@ import {
 import { AdminMetadataPanel } from './AdminMetadataPanel.jsx';
 import { metadataClient } from '../../services/metadataClient.js';
 
+import { Simulator } from './Simulator.jsx';
+import { Activity } from 'lucide-react';
+
 export const AdminPortal = ({ initialTab = 'venues' }) => {
   const { currentUser, isAdmin, logout, openAuthModal, ensureAdminSession } = useAuth();
   const {
@@ -628,6 +631,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
             { id: 'events', label: '3. Events & Movies', icon: <Film size={16} />, count: events.length },
             { id: 'shows', label: '4. Shows', icon: <Calendar size={16} />, count: shows.length },
             { id: 'bookings', label: '5. Bookings', icon: <DollarSign size={16} />, count: bookings.length },
+            { id: 'simulator', label: 'Simulator', icon: <Activity size={16} /> },
             { id: 'metadata', label: '6. TMDB Metadata', icon: <Sparkles size={16} />, count: movies.length },
             { id: 'users', label: 'Users', icon: <Shield size={16} />, count: allUsers.length },
             { id: 'schema', label: 'Schema', icon: <Database size={16} /> },
@@ -661,6 +665,7 @@ export const AdminPortal = ({ initialTab = 'venues' }) => {
         </div>
 
         {/* TAB 1: VENUES & HALLS */}
+        {activeTab === 'simulator' && <Simulator />}
         {activeTab === 'venues' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.375rem' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>

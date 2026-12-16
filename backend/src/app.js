@@ -1,3 +1,5 @@
+import simulationRoutes from "./modules/inventory/simulation.routes.js";
+import groupRoutes from "./modules/group/group.routes.js";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -77,6 +79,8 @@ app.use(express.json({ limit: "512kb" }));
 // Populate req.user whenever a valid Bearer JWT is supplied
 app.use("/api", optionalAuthenticate);
 
+app.use("/api/admin/simulations", simulationRoutes);
+app.use("/api/groups", groupRoutes);
 // Core Backend Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/bookings", bookingRoutes);

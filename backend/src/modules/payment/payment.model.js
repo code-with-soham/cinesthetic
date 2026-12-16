@@ -30,6 +30,7 @@ const paymentSchema = new mongoose.Schema(
       required: true,
     },
     refundId: String,
+    groupId: {type: mongoose.Schema.Types.ObjectId, sparse:true, index:true},
     transactionReference: {
       type: String,
       required: true,

@@ -20,6 +20,8 @@ const bookingSchema = new mongoose.Schema(
       index: true,
     },
     holdUntil: Date,
+    groupCheckAt: { type: Date, index: true, sparse: true, select: false },
+    groupId: { type: mongoose.Schema.Types.ObjectId, index: true, sparse: true },
     razorpayOrderId: { type: String, unique: true, sparse: true },
     bookingRef: {
       type: String,

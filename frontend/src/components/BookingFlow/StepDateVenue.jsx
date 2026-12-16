@@ -2,6 +2,8 @@ import { useEffect, useMemo } from 'react';
 import { useBooking } from '../../context/BookingContext.jsx';
 import { MapPin, Info, ArrowRight, Film } from 'lucide-react';
 
+import { StartGroup } from '../GroupLinks.jsx';
+
 export const StepDateVenue = ({ onProceedToSeats }) => {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -34,6 +36,7 @@ export const StepDateVenue = ({ onProceedToSeats }) => {
 
   return (
     <div className="cine-container" style={{ paddingBlock: '1.75rem 9rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+      {slots.length>0 && <StartGroup eventId={bookingItem.data.id}/>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
           <h3 className="cine-section-eyebrow">01 / Select Screening Date</h3>

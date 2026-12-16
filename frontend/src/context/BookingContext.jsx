@@ -25,6 +25,7 @@ function adaptBookingToTicket(b, userEmail) {
     ticketId: String(b._id),
     bookingId: String(b._id),
     bookingRef: b.bookingRef,
+    groupId: b.groupId,
     hasOrder: Boolean(b.razorpayOrderId),
     type: b.itemType || 'movie',
     title: b.eventTitle,
@@ -48,7 +49,14 @@ function adaptBookingToTicket(b, userEmail) {
 export const BookingProvider = ({ children }) => {
   const { currentUser, isAuthenticated, setCurrentUser } = useAuth();
 
-  const [viewState, setViewState] = useState({ type: 'home' });
+  const [viewState, setViewState] = useState(() => {
+    const invite = /^#group=([a-zA-Z0-9_-]{24})$/.exec(window.location.hash);
+    return invite ? {type:'group',code:invite[1]} : {type:'home'};
+  });
+  useEffect(()=>{
+    if(viewState.type==='group')history.replaceState(null,'','#group='+viewState.code);
+    else if(location.hash.startsWith('#group='))history.replaceState(null,'',location.pathname+location.search);
+  },[viewState]);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedCity, setSelectedCity] = useState(readState);
   useEffect(() => rememberState(selectedCity), [selectedCity]);
@@ -511,6 +519,15 @@ export const BookingProvider = ({ children }) => {
     }
     setViewState(newState);
   };
+
+  useEffect(() => {
+    const openInvitation=()=>{
+      const invite=/^#group=([a-zA-Z0-9_-]{24})$/.exec(location.hash);
+      if(invite)void handleSetViewState({type:'group',code:invite[1]});
+    };
+    window.addEventListener('hashchange',openInvitation);
+    return ()=>window.removeEventListener('hashchange',openInvitation);
+  });
 
   const startBooking = async (item, type) => {
     if (!item.scheduled) {
