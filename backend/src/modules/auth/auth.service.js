@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import { User } from "./user.model.js";
 import { signAuthToken } from "../../middleware/auth.middleware.js";
 
+export const SESSION_TTL_MS = 7 * 86400000;
+
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
   const derived = crypto.scryptSync(password, salt, 64).toString("hex");
@@ -79,7 +81,7 @@ export async function googleLogin({ credential }) {
     : { fullName, googleId, passwordHash: hashPassword(crypto.randomBytes(48).toString("hex")) });
 }
 
-export async function verifyOtp(input) {
+export async function verifyOtp(input, browserSession = false) {
   const { userId, version, email, fullName, passwordHash, phone, googleId } = await consumeCode(input);
   let user;
   try {
@@ -98,11 +100,13 @@ export async function verifyOtp(input) {
     if (err.code === 11000) throw makeAuthError("Account already registered. Please sign in.", 409);
     throw err;
   }
-  return createSession(user);
+  return createSession(user, { browserSession });
 }
 
-export async function logoutUser(userId) {
-  if (userId) await User.updateOne({ _id: userId }, { $unset: { refreshToken: 1 }, $inc: { tokenVersion: 1 } });
+export async function logoutUser(userId, refreshToken) {
+  // A customer can sign out even if their short-lived access token has expired.
+  const filter = userId ? { _id: userId } : refreshToken && { refreshToken: digest(refreshToken), role: "user" };
+  if (filter) await User.updateOne(filter, { $unset: { refreshToken: 1 }, $inc: { tokenVersion: 1 } });
   return { revoked: true };
 }
 
@@ -144,7 +148,7 @@ function digest(value) {
   return crypto.createHash("sha256").update("verified-session:" + value).digest("hex");
 }
 
-async function createSession(user, previousHash) {
+async function createSession(user, { previousHash, browserSession } = {}) {
   const refreshToken = crypto.randomBytes(48).toString("hex");
   const filter = { _id: user._id, role: user.role, tokenVersion: user.tokenVersion, isActive: { $ne: false } };
   if (previousHash) filter.refreshToken = previousHash;
@@ -152,16 +156,18 @@ async function createSession(user, previousHash) {
     $set: { refreshToken: digest(refreshToken), lastLogin: new Date() },
   }, { returnDocument: "after" });
   if (!updated) throw makeAuthError("Session expired", 401);
-  const accessToken = signAuthToken(updated);
+  const accessToken = signAuthToken(updated, browserSession);
   return { user: updated.toSafeJSON(), token: accessToken, tokens: { accessToken, refreshToken } };
 }
 
-export async function refreshSession(token) {
+export async function refreshSession(token, browserSession = false) {
   if (typeof token !== "string" || !token) throw makeAuthError("Refresh token required", 400);
   const refreshToken = digest(token);
-  const user = await User.findOne({ refreshToken, lastLogin: { $gt: new Date(Date.now() - 7 * 86400000) } });
-  if (!user) throw makeAuthError("Invalid or expired refresh token", 401);
-  return (await createSession(user, refreshToken)).tokens;
+  const user = await User.findOne({ refreshToken, lastLogin: { $gt: new Date(Date.now() - SESSION_TTL_MS) } });
+  if (!user || (browserSession && (user.role !== "user" || !user.emailVerifiedAt))) {
+    throw makeAuthError("Invalid or expired refresh token", 401);
+  }
+  return createSession(user, { previousHash: refreshToken, browserSession });
 }
 
 export async function updateProfile(id, { fullName, phone }) {

@@ -1,9 +1,30 @@
 {
+  "rewrites": [
+    {
+      "source": "/api/auth/verify-otp",
+      "destination": "https://cinesthetic-api.onrender.com/api/auth/verify-otp"
+    },
+    {
+      "source": "/api/auth/refresh",
+      "destination": "https://cinesthetic-api.onrender.com/api/auth/refresh"
+    },
+    {
+      "source": "/api/auth/logout",
+      "destination": "https://cinesthetic-api.onrender.com/api/auth/logout"
+    },
+    {
+      "source": "/api/auth/password/change",
+      "destination": "https://cinesthetic-api.onrender.com/api/auth/password/change"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" }
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        }
       ]
     }
   ]

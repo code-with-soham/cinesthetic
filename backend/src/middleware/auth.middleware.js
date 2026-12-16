@@ -14,7 +14,7 @@ function getJwtSecret() {
   return DEV_FALLBACK_SECRET;
 }
 
-export function signAuthToken(user) {
+export function signAuthToken(user, browserSession = false) {
   const payload = {
     jti: randomUUID(),
     verified: Boolean(user.emailVerifiedAt),
@@ -25,7 +25,7 @@ export function signAuthToken(user) {
     fullName: user.fullName,
   };
   return jwt.sign(payload, getJwtSecret(), {
-    expiresIn: process.env.JWT_ACCESS_EXPIRY || process.env.JWT_EXPIRES_IN || "7d",
+    expiresIn: process.env.JWT_ACCESS_EXPIRY || (browserSession ? "15m" : process.env.JWT_EXPIRES_IN || "7d"),
   });
 }
 
@@ -78,6 +78,7 @@ export function authenticate(req, res, next) {
   if (!req.user) {
     return res.status(401).json({
       success: false,
+      code: "AUTH_REQUIRED",
       message: "Authentication is required",
     });
   }

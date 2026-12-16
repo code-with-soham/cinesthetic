@@ -34,15 +34,6 @@ export async function login(req, res) {
   }
 }
 
-export async function logout(req, res) {
-  const result = await authService.logoutUser(req.user?.id);
-  return res.status(200).json({
-    success: true,
-    data: result,
-    message: "Signed out successfully",
-  });
-}
-
 export async function getMe(req, res) {
   try {
     const user = await authService.getCurrentUser(req.user.id);

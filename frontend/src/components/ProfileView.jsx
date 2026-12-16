@@ -27,7 +27,7 @@ import { AccountSettings } from './AccountSettings.jsx';
 
 export const ProfileView = ({ initialTab = 'tickets' }) => {
   const { myTickets, savedItemIds, movies, events, setViewState, getItemReviews, refreshMyBookings, cancelUserBooking } = useBooking();
-  const { currentUser, isAuthenticated, isAdmin, logout, openAuthModal } = useAuth();
+  const { currentUser, isAuthenticated, isAdmin, logout, openAuthModal, authLoading, authError, retrySession } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [cancellingId, setCancellingId] = useState(null);
@@ -40,6 +40,16 @@ export const ProfileView = ({ initialTab = 'tickets' }) => {
   useEffect(() => {
     if (activeTab === 'tickets' && isAuthenticated) void refreshMyBookings();
   }, [activeTab, isAuthenticated, refreshMyBookings]);
+
+  if (authLoading || authError) {
+    return (
+      <div className="cine-detail-page cine-container" role="status">
+        {authLoading ? 'Restoring session…' : (
+          <button className="cine-btn cine-btn-primary" onClick={retrySession}>Retry session</button>
+        )}
+      </div>
+    );
+  }
 
   const savedMovies = movies.filter((m) => savedItemIds.includes(m.id));
   const savedEvents = events.filter((e) => savedItemIds.includes(e.id));

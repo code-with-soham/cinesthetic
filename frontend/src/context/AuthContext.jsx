@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/authService.js';
+import { SESSION_KEY } from '../services/apiClient.js';
 import { adminService } from '../services/adminService.js';
 
 const AuthContext = createContext(undefined);
@@ -7,6 +8,8 @@ const AuthContext = createContext(undefined);
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('user');
   const [allUsers, setAllUsers] = useState([]);
@@ -20,6 +23,38 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const retrySession = useCallback(() => {
+    setAuthLoading(true);
+    setAuthError(false);
+    setRestoreAttempt(value => value + 1);
+  }, []);
+
+  useEffect(() => {
+    const reset = () => {
+      setCurrentUser(null);
+      setAllUsers([]);
+      setAuthError(false);
+    };
+    const syncLogin = event => {
+      if (event.key === SESSION_KEY || event.key === null) {
+        reset();
+        window.location.reload();
+      }
+    };
+    window.addEventListener('storage', syncLogin);
+    window.addEventListener('cinesthetic-session-ended', reset);
+    return () => {
+      window.removeEventListener('storage', syncLogin);
+      window.removeEventListener('cinesthetic-session-ended', reset);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authError) return;
+    window.addEventListener('online', retrySession);
+    return () => window.removeEventListener('online', retrySession);
+  }, [authError, retrySession]);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -32,6 +67,8 @@ export const AuthProvider = ({ children }) => {
             await refreshUsers();
           }
         }
+      } catch {
+        if (mounted) setAuthError(true);
       } finally {
         if (mounted) setAuthLoading(false);
       }
@@ -39,7 +76,7 @@ export const AuthProvider = ({ children }) => {
     return () => {
       mounted = false;
     };
-  }, [refreshUsers]);
+  }, [refreshUsers, restoreAttempt]);
 
   const ensureAdminSession = useCallback(async () => {
     if (!currentUser || currentUser.role !== 'admin') return null;
@@ -47,6 +84,7 @@ export const AuthProvider = ({ children }) => {
   }, [currentUser]);
 
   const openAuthModal = (mode = 'user') => {
+    if (authLoading) return;
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
   };
@@ -58,6 +96,7 @@ export const AuthProvider = ({ children }) => {
   const authenticate = async (action, body) => {
     const result = await authService.authenticate(action, body);
     if (result.user) {
+      setAuthError(false);
       setCurrentUser(result.user);
       setIsAuthModalOpen(false);
       if (result.user.role === 'admin') await refreshUsers();
@@ -81,6 +120,8 @@ export const AuthProvider = ({ children }) => {
         currentUser,
         setCurrentUser,
         authLoading,
+        authError,
+        retrySession,
         isAuthenticated,
         isAdmin,
         adminSessionToken,

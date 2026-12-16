@@ -13,9 +13,15 @@ export default defineConfig(({ mode }) => {
 
   // Before a Render API is connected, publish only the public catalogue on Vercel.
   // Local development and the same-origin nginx deployment keep using /api.
+  const sessionProxy = mode === 'development' || (process.env.VERCEL === '1' &&
+    env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '') === 'https://cinesthetic-api.onrender.com');
   const preview = process.env.VERCEL === '1' && !env.VITE_API_BASE_URL?.trim();
   return {
-    define: { 'import.meta.env.CATALOG_PREVIEW': JSON.stringify(preview) },
+    define: {
+      'import.meta.env.CATALOG_PREVIEW': JSON.stringify(preview),
+      // Vercel rewrites and the local Vite proxy keep the session cookie first-party.
+      'import.meta.env.SESSION_PROXY': JSON.stringify(sessionProxy),
+    },
     plugins: [react(), preview && {
       name: 'public-catalogue',
       apply: 'build',

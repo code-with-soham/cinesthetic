@@ -25,7 +25,7 @@ export const Header = () => {
   } = useBooking();
 
   const { theme, toggleTheme } = useTheme();
-  const { currentUser, isAdmin, openAuthModal } = useAuth();
+  const { currentUser, isAdmin, openAuthModal, authLoading, authError, retrySession } = useAuth();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -134,7 +134,11 @@ export const Header = () => {
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
 
-          {currentUser ? (
+          {authLoading ? (
+            <span className="cine-header-btn" role="status">Restoring session…</span>
+          ) : authError ? (
+            <button type="button" className="cine-header-btn" onClick={retrySession}>Retry session</button>
+          ) : currentUser ? (
             <button
               id="header-user-profile-btn"
               type="button"

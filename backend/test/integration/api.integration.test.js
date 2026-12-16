@@ -19,8 +19,9 @@ let mongoServer;
 let httpServer;
 let baseUrl;
 
-async function api(path, { method = "GET", token, body } = {}) {
+async function api(path, { method = "GET", token, body, cookie } = {}) {
   const headers = {};
+  if (cookie) headers.Cookie = cookie;
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
@@ -30,7 +31,7 @@ async function api(path, { method = "GET", token, body } = {}) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => null);
-  return { status: res.status, json };
+  return { status: res.status, json, cookie: res.headers.get("set-cookie"), cache: res.headers.get("cache-control") };
 }
 
 describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () => {
@@ -390,6 +391,40 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     expect(matches).toHaveLength(1);
     expect(matches[0].status).toBe("refunded");
     expect((await api("/api/inventory/release", { method: "POST", token: adminToken, body })).status).toBe(200);
+  });
+
+  it("restores verified browser sessions for seven days, rotates cookies and revokes on logout", async () => {
+    const email = "remember@example.org";
+    const signup = await api("/api/auth/register", { method: "POST", body: {
+      fullName: "Remember Test", email, password: "originalpassword",
+    } });
+    const post = (path, cookie, extra) => api("/api/auth/" + path, {
+      method: "POST", cookie: cookie?.split(";")[0], body: { browserSession: true, ...extra },
+    });
+    expect((await post("refresh")).status).toBe(401);
+    const login = await post("verify-otp", null, { challengeId: signup.json.data.challengeId, code: lastCode });
+    expect(login.status).toBe(200);
+    expect(login.cookie).toContain("Max-Age=604800");
+    expect(login.cookie).toContain("HttpOnly");
+    expect(login.cookie).toContain("SameSite=Strict");
+    expect(login.cookie).toContain("Path=/api/auth");
+    expect(login.cache).toContain("no-store");
+    expect(login.json.data.tokens).toBeUndefined();
+    await User.updateOne({ email }, { lastLogin: new Date(Date.now() - 6 * 86400000) });
+    const renewed = await post("refresh", login.cookie);
+    expect(renewed.status).toBe(200);
+    expect(renewed.json.data).toMatchObject({ browserSession: true, user: { email } });
+    expect(renewed.json.data.tokens).toBeUndefined();
+    expect(renewed.cookie).not.toBe(login.cookie);
+    expect((await post("refresh", login.cookie)).status).toBe(401);
+    const me = () => api("/api/auth/me", { token: renewed.json.data.token });
+    expect((await me()).status).toBe(200);
+    await User.updateOne({ email }, { lastLogin: new Date(Date.now() - 8 * 86400000) });
+    expect((await post("refresh", renewed.cookie)).status).toBe(401);
+    const logout = await post("logout", renewed.cookie);
+    expect(logout.cookie).toContain("Expires=Thu, 01 Jan 1970");
+    expect((await me()).status).toBe(401);
+    expect((await User.findOne({ email }).select("+refreshToken")).refreshToken).toBeUndefined();
   });
 
   it("supports profile edits, refresh rotation, and password invalidation", async () => {
