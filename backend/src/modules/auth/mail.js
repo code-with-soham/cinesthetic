@@ -1,3 +1,4 @@
+import { verificationEmail } from "./verificationEmail.js";
 import nodemailer from "nodemailer";
 
 const value = key => process.env[key]?.trim() || "";
@@ -25,15 +26,14 @@ export async function deliverCode(email, code) {
   const config = mailSettings();
   if (!config) throw new Error("Email delivery unavailable");
   const { provider, from, key } = config;
-  const subject = "Your CINESTHETIC verification code";
-  const text = "Your CINESTHETIC code is " + code + ". It expires in five minutes. Never share it with anyone. Ignore this email if you did not request it.";
+  const { subject, text, html } = verificationEmail(code);
   if (provider === "smtp") {
     const { host, port, user, pass } = config;
     const mailer = nodemailer.createTransport({
       host, port, secure: port === 465, requireTLS: true, auth: { user, pass },
       connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
     });
-    await mailer.sendMail({ from, to: { address: email }, subject, text });
+    await mailer.sendMail({ from, to: { address: email }, subject, text, html });
     return;
   }
 
@@ -41,8 +41,8 @@ export async function deliverCode(email, code) {
   const url = resend ? "https://api.resend.com/emails" : "https://api.brevo.com/v3/smtp/email";
   const auth = resend ? { Authorization: "Bearer " + key } : { "api-key": key };
   const message = resend
-    ? { from: "CINESTHETIC <" + from + ">", to: [email], subject, text }
-    : { sender: { email: from, name: "CINESTHETIC" }, to: [{ email }], subject, textContent: text };
+    ? { from: "CINESTHETIC <" + from + ">", to: [email], subject, text, html }
+    : { sender: { email: from, name: "CINESTHETIC" }, to: [{ email }], subject, textContent: text, htmlContent: html };
   const response = await fetch(url, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
     headers: { ...auth, "Content-Type": "application/json" },
