@@ -71,14 +71,35 @@ export async function loginUser({ email, password, expectedRole }) {
   return sendCode(user.email, { userId: user.id, version: user.tokenVersion });
 }
 
-export async function googleLogin({ credential }) {
-  const { email, googleId, fullName } = await verifyGoogle(credential);
-  const user = await User.findOne({ email });
-  if (user && (!user.isActive || user.role !== "user" || (user.googleId && user.googleId !== googleId))) {
-    throw makeAuthError("Google sign-in is unavailable for this account.", 403);
+export async function googleLogin({ credential }, browserSession = false) {
+  const { email, googleId, fullName, canLinkByEmail } = await verifyGoogle(credential);
+  const unavailable = () => makeAuthError("Google sign-in is unavailable for this account.", 403);
+  let user = await User.findOne({ $or: [{ googleId }, { email }] });
+  try {
+    if (!user) {
+      user = await User.create({
+        email, googleId, fullName, googleOnly: true, role: "user", emailVerifiedAt: new Date(),
+        passwordHash: hashPassword(crypto.randomBytes(48).toString("hex")),
+      });
+    } else {
+      if (!user.isActive || user.role !== "user" || user.email !== email ||
+          (user.googleId && user.googleId !== googleId)) throw unavailable();
+      if (!user.googleId) {
+        if (!canLinkByEmail || !user.emailVerifiedAt) {
+          throw makeAuthError("Use email and password to sign in to your existing account.", 403);
+        }
+        // Only one Google identity can claim an existing verified customer account.
+        user = await User.findOneAndUpdate({
+          _id: user._id, email, googleId: null, isActive: true, role: "user", tokenVersion: user.tokenVersion,
+        }, { $set: { googleId } }, { returnDocument: "after" });
+        if (!user) throw unavailable();
+      }
+    }
+  } catch (err) {
+    if (err.code === 11000) throw unavailable();
+    throw err;
   }
-  return sendCode(email, user ? { userId: user.id, version: user.tokenVersion, googleId }
-    : { fullName, googleId, passwordHash: hashPassword(crypto.randomBytes(48).toString("hex")) });
+  return createSession(user, { browserSession });
 }
 
 export async function verifyOtp(input, browserSession = false) {

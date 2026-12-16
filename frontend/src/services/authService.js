@@ -10,7 +10,7 @@ export const authService = {
   },
 
   async authenticate(action, body) {
-    const session = action === 'verify-otp';
+    const session = action === 'verify-otp' || action === 'google';
     const submit = async () => {
       const { data } = await apiRequest('/api/auth/' + action, {
         method: 'POST', token: null, session, body: session ? { ...body, browserSession: true } : body,

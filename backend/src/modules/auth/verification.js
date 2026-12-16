@@ -32,7 +32,9 @@ export function authConfig() {
 export async function verifyGoogle(credential) {
   const audience = authConfig().googleClientId;
   if (!audience) throw authError("Google sign-in has not been configured.", 503);
-  if (typeof credential !== "string" || !credential || credential.length > 10000) throw authError("Invalid Google credential.", 400);
+  if (typeof credential !== "string" || !credential.trim() || credential.length > 10000) {
+    throw authError("Select a Google account to continue.", 400);
+  }
   let payload;
   try {
     const ticket = await google.verifyIdToken({ idToken: credential, audience });
@@ -40,8 +42,17 @@ export async function verifyGoogle(credential) {
   } catch {
     throw authError("Google sign-in failed. Try signing in again.", 401);
   }
-  if (!payload?.sub || !payload.email || payload.email_verified !== true) throw authError("A verified Google email is required.", 403);
-  return { email: payload.email.trim().toLowerCase(), googleId: payload.sub, fullName: payload.name?.trim() || payload.email.split("@")[0] };
+  const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+  if (typeof payload?.sub !== "string" || !payload.sub || !email || payload.email_verified !== true) {
+    throw authError("A verified Google email is required.", 403);
+  }
+  return {
+    email,
+    googleId: payload.sub,
+    fullName: payload.name?.trim() || email.split("@")[0],
+    // Google may have verified a third-party address before its ownership changed.
+    canLinkByEmail: email.endsWith("@gmail.com") || Boolean(payload.hd),
+  };
 }
 
 export async function sendCode(email, pending) {

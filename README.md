@@ -58,7 +58,7 @@ Open [CINESTHETIC](http://127.0.0.1:5173) and check [API health](http://127.0.0.
 
 The local launcher uses a single-node MongoDB replica set on port 27173 with data in the ignored `backend/.local-db` folder. It uses an in-process cache and ignores configured MongoDB and Redis URLs. The local database `cinestore_india` contains an [Indian catalogue](CATALOGUE.md) when first initialized. The old local `cinesthetic` database is retained separately. To inspect it, set `LOCAL_DB_NAME=cinesthetic` before starting the development launcher. The catalogue is a dated snapshot. No external booking inventory is imported.
 
-**Local admin** uses `admin@cinestore.in` and `admin123` on a new local database without a custom administrator. Change this password before sharing access. Never use these development credentials in production. Customers use **Sign Up** with their own email or Google. Each new customer session requires an emailed code. Follow the [email, Google and Razorpay setup guide](SETUP.md) before testing customer sign-in or payments.
+**Local admin** uses `admin@cinestore.in` and `admin123` on a new local database without a custom administrator. Change this password before sharing access. Never use these development credentials in production. Customers use **Sign Up** with their own email or Google. Email and password sign-ins require an emailed code. Google sign-in verifies the Google ID token directly. Follow the [email, Google and Razorpay setup guide](SETUP.md) before testing customer sign-in or payments.
 
 ## Publish and book a show
 

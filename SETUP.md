@@ -21,7 +21,7 @@ RAZORPAY_KEY_SECRET=
 
 ## 2. Configure email OTP
 
-Every customer registration and new sign-in, including Google, requires a code sent by email. Existing verified sessions can refresh. The administrator signs in with a password. Codes expire after five minutes and allow five guesses. You can request another code after one minute.
+Email and password registration and sign-in require a code sent by email. Existing verified sessions can refresh. The administrator signs in with a password. Codes expire after five minutes and allow five guesses. You can request another code after one minute.
 
 1. Choose a dedicated sender mailbox with authenticated SMTP access. If using Gmail, enable 2-Step Verification, then create an [app password](https://support.google.com/accounts/answer/185833) for CINESTHETIC. If that option is unavailable, use an SMTP provider that permits password authentication.
 2. For Gmail, fill in the following existing entries. Put the sending email address in both user and from, and the app password without display spaces in pass. For another provider, use its SMTP host, credentials and approved sender. Port 465 uses TLS from the start and 587 requires STARTTLS.
@@ -38,12 +38,12 @@ SMTP_FROM=
 
 ## 3. Enable Google sign-in
 
-This step is optional for password-based checkout. Email OTP is required for both methods.
+This step is optional for password-based checkout. Google sign-in works without email OTP.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project. Open **Google Auth Platform**. Configure branding and audience, including your test account if prompted.
 2. In **Clients**, create an OAuth client with application type **Web application**. Under **Authorized JavaScript origins**, add `http://localhost`, `http://localhost:5173` and `http://127.0.0.1:5173` for the addresses you use. Use the exact protocol, hostname and port. See [Google's setup instructions](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
 3. Copy the client ID ending in `.apps.googleusercontent.com` to `GOOGLE_CLIENT_ID=` in `backend/.env`. No Google client secret is needed for this button.
-4. Reopen **Sign In → User → Continue with Google**. Select an account and enter the emailed code. The server [validates the Google ID token](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) and requires a verified email. Administrator accounts cannot use Google.
+4. Reopen **Sign In → User → Continue with Google**. Select a Google account to sign in directly. The server [validates the Google ID token](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) and requires a verified email. Administrator accounts cannot use Google. An existing verified password account can be linked automatically only for Gmail or Google Workspace addresses.
 5. Check [public sign-in configuration](http://127.0.0.1:5173/api/auth/config) if the button stays disabled. Email readiness checks that settings exist. Successful delivery still depends on valid credentials.
 
 ## 4. Create a show and test payment
@@ -51,7 +51,7 @@ This step is optional for password-based checkout. Email OTP is required for bot
 1. In a separate browser profile or private window, select **Sign In → Admin**. The default local admin is `admin@cinestore.in` with password `admin123`. Keep this development account local. Change the password before sharing access.
 2. Under **Venues & Halls**, add your venue and a hall. Optionally enter actual refreshments, one per line using `Item name | Whole rupee price`. Leave it blank if the venue has no menu. Confirm seats under **Seat Matrix**.
 3. In **Shows**, choose a catalogue film such as Ramayana, the hall, a future start time, price and format. Enter a duration if the film or event has no published runtime. Choose **Schedule Show**. To publish your own event first, use **Events & Movies** and provide an image URL.
-4. Refresh the customer window. Sign in with OTP, find the title and select **Book tickets**. Choose the date, show, available seats and checkout. The hold lasts up to five minutes. Click **Pay**.
+4. Refresh the customer window. Sign in with Google or email, find the title and select **Book tickets**. Choose the date, show, available seats and checkout. The hold lasts up to five minutes. Click **Pay**.
 5. On Razorpay's test checkout choose **Card** and enter Visa test number `4100 2800 0000 1007`, any future expiry and any three-digit CVV. Choose **Success** on the simulated bank page. Use only [Razorpay test cards](https://razorpay.com/docs/payments/payments/test-card-details/).
 6. Check the confirmed QR pass and **My Tickets**, then compare the payment amount and captured status in the Razorpay test dashboard. For a separate failure test choose **Failure** and confirm no pass is issued. For a pending payment check its status under **My Tickets** before making another payment.
 7. To test cancellation, cancel a confirmed booking from **My Tickets** and check the refund in the test dashboard. For asynchronous notifications, see [webhook setup](README.md#razorpay-test-checkout). A remote webhook requires a publicly reachable HTTPS endpoint.

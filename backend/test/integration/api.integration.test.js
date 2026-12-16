@@ -189,19 +189,89 @@ describe("CINESTHETIC End-to-End API Integration (Real Express + Mongoose)", () 
     })).status).toBe(404);
   });
 
-  it("verifies Google identity and email code, disallows Google admin login", async () => {
-    const googleLogin = () => api("/api/auth/google", { method: "POST", body: { credential: "test-token" } });
-    const identity = { sub: "subject", email: "google@example.org", email_verified: false };
+  it("starts and renews a Google browser session without a mail service or email challenge", async () => {
+    const identity = { sub: "subject", email: "google@example.org", email_verified: true };
     const spy = vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({ getPayload: () => identity });
-    expect((await googleLogin()).status).toBe(403);
-    identity.email_verified = true;
-    const challenge = await googleLogin();
-    expect(spy).toHaveBeenCalledWith({ idToken: "test-token", audience: "test" });
-    expect(challenge.status).toBe(202);
-    expect(challenge.json.data.token).toBeUndefined();
-    expect((await verify(challenge)).json.data.user.role).toBe("user");
-    identity.email = "admin@cinestore.in";
-    expect((await googleLogin()).status).toBe(403);
+    const googleLogin = () => api("/api/auth/google", {
+      method: "POST", body: { credential: "test-token", browserSession: true },
+    });
+    vi.stubEnv("SMTP_HOST", "");
+    try {
+      expect((await api("/api/auth/config")).json.data.emailReady).toBe(false);
+      const login = await googleLogin();
+      expect(spy).toHaveBeenCalledWith({ idToken: "test-token", audience: "test" });
+      expect(login.status).toBe(200);
+      expect(login.json.data).toMatchObject({
+        browserSession: true, user: { role: "user", googleOnly: true, email: identity.email },
+      });
+      expect(login.json.data.otpRequired).toBeUndefined();
+      expect(login.json.data.tokens).toBeUndefined();
+      expect(login.cookie).toContain("Max-Age=604800");
+      const me = await api("/api/auth/me", { token: login.json.data.token });
+      expect(me.json.data.id).toBe(login.json.data.user.id);
+      const renewed = await api("/api/auth/refresh", {
+        method: "POST", cookie: login.cookie.split(";")[0], body: { browserSession: true },
+      });
+      expect(renewed.json.data.user.id).toBe(me.json.data.id);
+      expect((await googleLogin()).json.data.user.id).toBe(me.json.data.id);
+      expect(await mongoose.connection.collection("emailchallenges").findOne({ _id: identity.email })).toBeNull();
+    } finally {
+      vi.stubEnv("SMTP_HOST", "test");
+      spy.mockRestore();
+    }
+  });
+
+  it("rejects invalid Google credentials, unverified email, identity conflicts, inactive users and admins", async () => {
+    const identity = { sub: "another", email: "google@example.org", email_verified: false };
+    const googleLogin = () => api("/api/auth/google", { method: "POST", body: { credential: "test-token" } });
+    const spy = vi.spyOn(OAuth2Client.prototype, "verifyIdToken")
+      .mockRejectedValueOnce(new Error("invalid token")).mockResolvedValue({ getPayload: () => identity });
+    try {
+      const missing = await api("/api/auth/google", { method: "POST", body: { browserSession: true } });
+      expect(missing.status).toBe(400);
+      expect(missing.cookie).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+      expect((await googleLogin()).status).toBe(401);
+      expect((await googleLogin()).status).toBe(403);
+      identity.email_verified = true;
+      identity.email = "linked@example.org";
+      await User.create({ fullName: "Linked", email: identity.email,
+        googleId: "linked-account", passwordHash: "disabled", emailVerifiedAt: new Date() });
+      expect((await googleLogin()).status).toBe(403);
+      identity.sub = "linked-account";
+      await User.updateOne({ email: identity.email }, { isActive: false });
+      expect((await googleLogin()).status).toBe(403);
+      Object.assign(identity, { email: "admin@cinestore.in", sub: "admin-test", hd: "cinestore.in" });
+      expect((await googleLogin()).status).toBe(403);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("links a verified Gmail customer and preserves OTP for password login", async () => {
+    const identity = { sub: "gmail-sub", email: "customer@gmail.com", email_verified: true };
+    const spy = vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({ getPayload: () => identity });
+    const googleLogin = () => api("/api/auth/google", { method: "POST", body: { credential: "test-token" } });
+    try {
+      const credentials = { email: identity.email, password: "testing123" };
+      const signup = await api("/api/auth/register", { method: "POST", body: { ...credentials, fullName: "Customer" } });
+      const existing = (await verify(signup)).json.data.user;
+      const direct = await googleLogin();
+      expect(direct.status).toBe(200);
+      expect(direct.json.data.user).toMatchObject({ id: existing.id, googleOnly: false });
+      const password = await api("/api/auth/login", { method: "POST", body: credentials });
+      expect(password.status).toBe(202);
+      expect(password.json.data.otpRequired).toBe(true);
+      expect(password.json.data.token).toBeUndefined();
+      identity.email = "external@example.org";
+      identity.sub = "external-sub";
+      await User.create({ fullName: "External", email: identity.email, passwordHash: "disabled", emailVerifiedAt: new Date() });
+      expect((await googleLogin()).status).toBe(403);
+      identity.hd = "example.org";
+      expect((await googleLogin()).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("enforces authentication and admin RBAC on protected endpoints", async () => {

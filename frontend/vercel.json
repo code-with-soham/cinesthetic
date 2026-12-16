@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/auth/google",
+      "destination": "https://cinesthetic-api.onrender.com/api/auth/google"
+    },
+    {
       "source": "/api/auth/verify-otp",
       "destination": "https://cinesthetic-api.onrender.com/api/auth/verify-otp"
     },

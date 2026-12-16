@@ -44,13 +44,17 @@ router.use(["/login", "/register", "/google", "/verify-otp", "/resend-otp"], rat
   message: { success: false, message: "Too many sign-in attempts. Try again in ten minutes." },
 }));
 router.get("/config", (_req, res) => res.json({ success: true, data: authConfig() }));
-router.post("/google", async (req, res) => res.status(202).json({ success: true, data: await service.googleLogin(req.body ?? {}) }));
-router.post("/verify-otp", async (req, res) => {
-  const browserSession = req.body?.browserSession === true;
-  const data = await service.verifyOtp(req.body ?? {}, browserSession);
-  if (browserSession) return sendBrowserSession(res, data);
-  res.json({ success: true, data });
-});
+function customerSignIn(signIn) {
+  return async (req, res) => {
+    const browserSession = req.body?.browserSession === true;
+    const data = await signIn(req.body ?? {}, browserSession);
+    if (browserSession) return sendBrowserSession(res, data);
+    res.json({ success: true, data });
+  };
+}
+
+router.post("/google", customerSignIn(service.googleLogin));
+router.post("/verify-otp", customerSignIn(service.verifyOtp));
 router.post("/resend-otp", async (req, res) => res.status(202).json({ success: true, data: await resendCode(req.body ?? {}) }));
 
 router.post("/register", register);

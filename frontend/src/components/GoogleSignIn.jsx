@@ -39,10 +39,10 @@ export function GoogleSignIn({ onCredential }) {
       if (active && credential) handler.current(credential);
     };
     async function initialize() {
-      const { googleClientId, emailReady } = await authService.config();
+      const { googleClientId } = await authService.config();
       if (!active) return;
-      if (!googleClientId || !emailReady) {
-        setNotice('Google sign-in requires email verification and is currently unavailable.');
+      if (!googleClientId) {
+        setNotice('Google sign-in is currently unavailable.');
         return;
       }
       await loadGoogle();

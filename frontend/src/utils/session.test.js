@@ -44,6 +44,21 @@ test('OTP verification persists only the login marker and logout removes it', as
   assert.equal(await authService.getCurrentUser(), null);
 });
 
+test('Google credentials use the persistent session route directly without an OTP request', async () => {
+  const actions = [];
+  globalThis.fetch = async (path, options) => {
+    actions.push(path);
+    assert.equal(options.credentials, 'include');
+    assert.deepEqual(JSON.parse(options.body), { credential: 'google-test', browserSession: true });
+    return session();
+  };
+  const result = await authService.authenticate('google', { credential: 'google-test' });
+  assert.deepEqual(actions, ['/api/auth/google']);
+  assert.deepEqual(result.user, user);
+  assert.ok(window.localStorage.getItem(SESSION_KEY));
+  assert.equal(getAuthToken(), 'new');
+});
+
 test('reopening after an outage retries the saved session without another OTP', async () => {
   window.localStorage.setItem(SESSION_KEY, 'existing');
   globalThis.fetch = async () => Response.json({}, { status: 503 });

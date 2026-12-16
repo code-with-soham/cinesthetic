@@ -137,7 +137,7 @@ export const AuthModal = () => {
               ? 'Authorized portal for venue management, seat mapping, hall configuration, and event scheduling.'
               : activeTab === 'register'
               ? 'Join to book cinema seats, unlock concert passes, and save personalized wishlists.'
-              : 'Enter your password, then verify the code we send to your email.'}
+              : 'Continue with Google or use your password and an email code.'}
           </p>
         </div>
 

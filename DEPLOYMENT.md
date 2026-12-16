@@ -154,7 +154,7 @@ Open Vercel in an incognito window. Check these items.
 
 For Render Free, choose one HTTPS mail provider. In the backend service's Environment tab, set `OTP_FROM` to the verified sender's plain email address, then set either `RESEND_API_KEY` ([Resend](https://resend.com/docs/api-reference/emails/send-email)) or `BREVO_API_KEY` ([Brevo](https://developers.brevo.com/reference/sendtransacemail)). Leave the other key blank. Use the same settings in the ignored backend/.env for local testing. Never put these secrets in the frontend. The HTTPS provider takes priority over SMTP. A partial HTTPS configuration disables sending.
 
-For Google sign-in, set `GOOGLE_CLIENT_ID` on the backend and add `https://cinesthetic.vercel.app` as a JavaScript origin on that Google web client. Customers must still verify their email code after Google sign-in. The fixed admin signs in by password.
+For Google sign-in, set `GOOGLE_CLIENT_ID` on the backend and add `https://cinesthetic.vercel.app` as a JavaScript origin on that Google web client. Google sign-in works independently of the email provider. The fixed admin signs in by password.
 
 The public `/api/auth/config` response indicates whether email settings are present and supplies the public Google client ID. The `/api/health` field `razorpayTestConfigured` indicates that a test key ID and secret are present. These flags do not test delivery or authenticate the keys. Verify an actual signup and a test checkout before opening bookings.
 
@@ -169,7 +169,7 @@ For an SMTP provider that supports STARTTLS on port 2525, enter the following va
 | `SMTP_FROM` | Approved sender email |
 | `GOOGLE_CLIENT_ID` | Optional Google web client ID |
 
-Add the exact Vercel origin to [Google's authorized JavaScript origins](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid). Save and redeploy Render. Check `/api/auth/config` and then verify an actual customer sign-up and login. A readiness flag only confirms the settings exist. OTP remains required for Google customers.
+Add the exact Vercel origin to [Google's authorized JavaScript origins](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid). Save and redeploy Render. Check `/api/auth/config` and then verify an actual customer sign-up and login. A readiness flag only confirms the settings exist. Check that Google opens the account directly and password sign-in still prompts for a code.
 
 ## 7. Return to Razorpay
 
