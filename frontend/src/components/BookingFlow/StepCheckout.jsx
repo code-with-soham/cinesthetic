@@ -326,6 +326,10 @@ export const StepCheckout = () => {
               <span className="type-meta" style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)' }}>
                 Razorpay · Test mode
               </span>
+              <p style={{ fontSize: '0.875rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                Choose <strong>Netbanking</strong>, select any bank, then choose <strong>Success</strong> on the simulated bank page.
+                No money moves. Do not scan a QR code or enter real banking details.
+              </p>
               <p role="status">
                 {seconds ? `Seats held for ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
                   : 'Hold expired. Go back to select seats again.'}
@@ -342,13 +346,9 @@ export const StepCheckout = () => {
             >
               <ShieldCheck size={16} />
               <span>
-                {isProcessing ? 'Confirming Payment...' : `Pay ₹${grandTotal.toFixed(2)} & Get Ticket`}
+                {isProcessing ? 'Confirming Payment...' : `Test payment · ₹${grandTotal.toFixed(2)}`}
               </span>
             </button>
-
-            <p className="type-meta" style={{ fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Use test payment details only
-            </p>
           </div>
         </div>
       </div>
@@ -372,7 +372,7 @@ export const StepCheckout = () => {
             style={{ flex: 1, minHeight: '46px', fontSize: '0.875rem' }}
           >
             <ShieldCheck size={16} />
-            <span>{isProcessing ? 'Confirming...' : 'Pay & Get Ticket'}</span>
+            <span>{isProcessing ? 'Confirming...' : 'Test payment'}</span>
           </button>
         </div>
       </div>
