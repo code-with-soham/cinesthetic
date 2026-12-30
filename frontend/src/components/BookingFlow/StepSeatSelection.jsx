@@ -1,3 +1,5 @@
+import { SeatLens } from './SeatLens.jsx';
+import { centreAisle } from '../../utils/seatFinder.js';
 import { Fragment, useMemo, useEffect, useRef, useState } from 'react';
 import { useBooking } from '../../context/BookingContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -266,6 +268,11 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
         </div>
       </div>
 
+      {!lost.length && !seatsLoading && seatTiers.length > 0 && (
+        <SeatLens key={showId} rows={seatTiers} selected={selectedSeats}
+          disabled={holdLoading} onSelect={setSelectedSeats} />
+      )}
+
       {lost.length>0 && <section ref={recoveryPanel} className="party-box recovery" aria-live="polite">
         <div className="party-line"><span className="party-label"><WandSparkles size={16}/> Smart seat recovery</span>
           <button className="party-link" disabled={holdLoading} onClick={()=>setLost([])}>Choose manually</button></div>
@@ -367,7 +374,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
               {seatTiers.map((tierGroup, idx) => {
                 const prevTier = idx > 0 ? seatTiers[idx - 1].tier : null;
                 const isNewTier = prevTier !== tierGroup.tier;
-                const midIndex = Math.floor(tierGroup.seats.length / 2);
+                const midIndex = centreAisle(tierGroup.seats);
 
                 return (
                   <Fragment key={tierGroup.row}>
@@ -388,7 +395,7 @@ export const StepSeatSelection = ({ onProceedToCheckout }) => {
                         {tierGroup.seats.map((seat, seatIdx) => {
                           const isSelected = selectedSeats.some((s) => s.id === seat.id);
                           const isReserved = seat.status === 'reserved';
-                          const hasAisleAfter = tierGroup.seats.length >= 12 && seatIdx === midIndex - 1;
+                          const hasAisleAfter = seatIdx === midIndex - 1;
 
                           return (
                             <Fragment key={seat.id}>
